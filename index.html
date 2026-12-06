@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1e3a8a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>BNO 4年英語 B2 通關</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 頂部進度儀表板 -->
+  <header class="app-header">
+    <div class="header-top">
+      <div>
+        <h1>🇬🇧 BNO 4年英語 B2 通關</h1>
+        <p class="subtitle">CEFR A1 → Trinity GESE Grade 7</p>
+      </div>
+      <div class="streak-badge" title="每日完成至少 15 分鐘即可延續火焰">
+        <span class="fire">🔥</span>
+        <span id="streak-count">0</span> 天
+      </div>
+    </div>
+
+    <!-- 今日進度條 -->
+    <div class="progress-card">
+      <div class="progress-row">
+        <span>今日學習：<strong id="today-mins">0</strong> / 60 分鐘</span>
+        <span id="daily-status" class="status-pill">保底目標：15 分鐘</span>
+      </div>
+      <div class="progress-bar-bg">
+        <div id="today-bar" class="progress-bar-fill" style="width: 0%"></div>
+      </div>
+
+      <!-- 4年總時數里程碑 -->
+      <div class="milestone-row">
+        <span>4年累積：<strong id="total-hours">0.0</strong> / 1,460 小時</span>
+        <span id="current-level-badge" class="level-tag">A1 破冰期</span>
+      </div>
+      <div class="progress-bar-bg small">
+        <div id="total-bar" class="progress-bar-fill gold" style="width: 0%"></div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主內容區 -->
+  <main class="app-main">
+    <!-- 分頁 1：今日打卡 & 5分鐘熱身計時器 -->
+    <section id="tab-daily" class="tab-panel active">
+      <div class="card timer-card">
+        <div class="card-header">
+          <h2>🪞 5 分鐘鏡前口型熱身操</h2>
+          <span class="badge-blue">覆蓋 15 個易錯音標</span>
+        </div>
+        <div class="timer-display" id="warmup-timer">05:00</div>
+        <div class="warmup-guide" id="warmup-step-text">
+          第 1 分鐘：放鬆下巴，練習中央弱讀 /ə/（water, about）與英式滑音 /əʊ/（go, cold）
+        </div>
+        <div class="timer-controls">
+          <button id="btn-timer-toggle" class="btn btn-primary">▶ 開始熱身</button>
+          <button id="btn-timer-reset" class="btn btn-outline">↺ 重設</button>
+          <button id="btn-warmup-done" class="btn btn-success">✓ 完成 (+5分)</button>
+        </div>
+      </div>
+
+      <div class="section-title-row">
+        <h2>📋 每日 60 分鐘執行清單</h2>
+        <button id="btn-bonus-mins" class="btn-mini">+10分額外練習</button>
+      </div>
+      <div id="checklist-container" class="stack-list"></div>
+    </section>
+
+    <!-- 分頁 2：15 個英國高頻生活句型 -->
+    <section id="tab-phrases" class="tab-panel">
+      <div class="section-title-row">
+        <h2>💬 英國生活高頻句型庫</h2>
+        <span class="mastered-counter">已實戰：<strong id="mastered-count">0</strong>/15</span>
+      </div>
+      <p class="helper-text">點擊下方藍色替換詞可即時切換單字並試聽英式發音（支援正常與 0.75 倍慢速）。</p>
+
+      <div class="filter-scroll" id="phrase-filters">
+        <button class="chip active" data-cat="all">全部 (15)</button>
+        <button class="chip" data-cat="supermarket">超市採購</button>
+        <button class="chip" data-cat="school">學校接送</button>
+        <button class="chip" data-cat="gp">GP 診所</button>
+        <button class="chip" data-cat="home">居家快遞</button>
+        <button class="chip" data-cat="polite">萬用禮貌</button>
+      </div>
+
+      <div id="phrases-container" class="stack-list"></div>
+    </section>
+
+    <!-- 分頁 3：粵語糾音室 & 前置鏡頭鏡子 -->
+    <section id="tab-ipa" class="tab-panel">
+      <div class="card mirror-card">
+        <div class="mirror-header">
+          <div>
+            <h2>👄 粵語母語者 15 音標糾音室</h2>
+            <p class="helper-text">開啟前置鏡頭對照舌尖與下巴開合幅度</p>
+          </div>
+          <button id="btn-toggle-camera" class="btn btn-primary">📷 開啟口型鏡</button>
+        </div>
+        <div id="camera-wrapper" class="camera-box hidden">
+          <video id="mirror-video" autoplay playsinline muted></video>
+          <p class="camera-tip">提示：練習 /θ/、/ð/ 時確認門牙輕夾舌尖；/æ/ 下巴張開約兩指寬。</p>
+        </div>
+      </div>
+
+      <div class="filter-scroll" id="ipa-filters">
+        <button class="chip active" data-group="all">全部 (15)</button>
+        <button class="chip" data-group="fricatives">咬舌與濁擦 (1-4)</button>
+        <button class="chip" data-group="vowels">長短母音 (5-9)</button>
+        <button class="chip" data-group="liquids">流音與弱讀 (10-12)</button>
+        <button class="chip" data-group="finals">字尾防吞音 (13-15)</button>
+      </div>
+
+      <div id="ipa-container" class="stack-list"></div>
+    </section>
+
+    <!-- 分頁 4：Gemini Live AI 語音教練指令 -->
+    <section id="tab-ai" class="tab-panel">
+      <div class="card sos-card">
+        <h2>🆘 語音對話「防卡關」4 句求救口令</h2>
+        <p class="helper-text">聽不懂時直接對著 Gemini Live 唸出來，點擊可先聽英式示範：</p>
+        <div id="sos-container" class="stack-list compact"></div>
+      </div>
+
+      <div class="section-title-row">
+        <h2>🤖 Gemini Live 專屬家教指令</h2>
+      </div>
+      <p class="helper-text">點擊「一鍵複製」，開啟 Gemini Live 前貼上發送即可啟動慢速英式糾音。</p>
+      <div id="prompts-container" class="stack-list"></div>
+    </section>
+  </main>
+
+  <!-- 底部固定導航列 -->
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-target="tab-daily">
+      <span class="nav-icon">✅</span>
+      <span>今日打卡</span>
+    </button>
+    <button class="nav-btn" data-target="tab-phrases">
+      <span class="nav-icon">🗣️</span>
+      <span>生活句型</span>
+    </button>
+    <button class="nav-btn" data-target="tab-ipa">
+      <span class="nav-icon">🎯</span>
+      <span>粵語糾音</span>
+    </button>
+    <button class="nav-btn" data-target="tab-ai">
+      <span class="nav-icon">🤖</span>
+      <span>AI 教練</span>
+    </button>
+  </nav>
+
+  <!-- 輕量提示氣泡 -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
