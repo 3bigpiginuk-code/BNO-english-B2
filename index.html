@@ -11,20 +11,21 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- 頂部進度儀表板 -->
   <header class="app-header">
     <div class="header-top">
       <div>
         <h1>🇬🇧 BNO 4年英語 B2 通關</h1>
         <p class="subtitle">CEFR A1 → Trinity GESE Grade 7</p>
       </div>
-      <div class="streak-badge" title="每日完成至少 15 分鐘即可延續火焰">
-        <span class="fire">🔥</span>
-        <span id="streak-count">0</span> 天
+      <div class="header-actions">
+        <div class="streak-badge" title="每日完成至少 15 分鐘即可延續火焰">
+          <span class="fire">🔥</span>
+          <span id="streak-count">0</span> 天
+        </div>
+        <button id="btn-open-backup" class="icon-btn" title="備份與還原紀錄">💾</button>
       </div>
     </div>
 
-    <!-- 今日進度條 -->
     <div class="progress-card">
       <div class="progress-row">
         <span>今日學習：<strong id="today-mins">0</strong> / 60 分鐘</span>
@@ -34,7 +35,6 @@
         <div id="today-bar" class="progress-bar-fill" style="width: 0%"></div>
       </div>
 
-      <!-- 4年總時數里程碑 -->
       <div class="milestone-row">
         <span>4年累積：<strong id="total-hours">0.0</strong> / 1,460 小時</span>
         <span id="current-level-badge" class="level-tag">A1 破冰期</span>
@@ -45,7 +45,6 @@
     </div>
   </header>
 
-  <!-- 主內容區 -->
   <main class="app-main">
     <!-- 分頁 1：今日打卡 & 5分鐘熱身計時器 -->
     <section id="tab-daily" class="tab-panel active">
@@ -67,7 +66,10 @@
 
       <div class="section-title-row">
         <h2>📋 每日 60 分鐘執行清單</h2>
-        <button id="btn-bonus-mins" class="btn-mini">+10分額外練習</button>
+        <div class="inline-btns">
+          <button id="btn-rescue-15" class="btn-mini">⚡ 15分保底包</button>
+          <button id="btn-bonus-mins" class="btn-mini">+10分</button>
+        </div>
       </div>
       <div id="checklist-container" class="stack-list"></div>
     </section>
@@ -78,7 +80,7 @@
         <h2>💬 英國生活高頻句型庫</h2>
         <span class="mastered-counter">已實戰：<strong id="mastered-count">0</strong>/15</span>
       </div>
-      <p class="helper-text">點擊下方藍色替換詞可即時切換單字並試聽英式發音（支援正常與 0.75 倍慢速）。</p>
+      <p class="helper-text">點替換詞即時聽音；按「複製」可貼去 Gemini Live 練造句。</p>
 
       <div class="filter-scroll" id="phrase-filters">
         <button class="chip active" data-cat="all">全部 (15)</button>
@@ -104,7 +106,7 @@
         </div>
         <div id="camera-wrapper" class="camera-box hidden">
           <video id="mirror-video" autoplay playsinline muted></video>
-          <p class="camera-tip">提示：練習 /θ/、/ð/ 時確認門牙輕夾舌尖；/æ/ 下巴張開約兩指寬。</p>
+          <p class="camera-tip">提示：/θ/、/ð/ 門牙輕夾舌尖；/æ/ 下巴張開約兩指寬。</p>
         </div>
       </div>
 
@@ -135,7 +137,23 @@
     </section>
   </main>
 
-  <!-- 底部固定導航列 -->
+  <!-- 備份與還原 Modal -->
+  <div id="backup-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="card-header">
+        <h2>💾 學習紀錄備份與還原</h2>
+        <button id="btn-close-backup" class="btn-mini">✕</button>
+      </div>
+      <p class="helper-text">匯出 JSON 可存去 Google Drive；換機或清快取後可貼回還原。</p>
+      <div class="inline-btns" style="margin-bottom:10px">
+        <button id="btn-export-json" class="btn btn-primary" style="flex:1">⬇ 複製 JSON</button>
+        <button id="btn-import-json" class="btn btn-success" style="flex:1">⬆ 貼上還原</button>
+      </div>
+      <textarea id="backup-textarea" class="backup-box" rows="6" placeholder="按「複製 JSON」會顯示紀錄，或在此貼上備份 JSON 後按「貼上還原」"></textarea>
+      <button id="btn-reset-today" class="btn btn-outline" style="width:100%;margin-top:8px">↺ 重設今日勾選</button>
+    </div>
+  </div>
+
   <nav class="bottom-nav">
     <button class="nav-btn active" data-target="tab-daily">
       <span class="nav-icon">✅</span>
@@ -155,7 +173,6 @@
     </button>
   </nav>
 
-  <!-- 輕量提示氣泡 -->
   <div id="toast" class="toast hidden"></div>
 
   <script src="app.js"></script>

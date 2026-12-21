@@ -7,8 +7,8 @@ const DAILY_TASKS = [
     id: "t1",
     period: "晨間喚醒（15 分鐘）",
     mins: 10,
-    title: "ELSA Speak 基礎發音練習（10 分鐘）",
-    desc: "重點練習 /θ/、/ð/ 咬舌音與 /æ/、/e/ 母音區分，跟讀單字至綠燈過關"
+    title: "鏡前口型＋發音跟讀（10 分鐘）",
+    desc: "對鏡練習 /θ/、/ð/ 咬舌音與 /æ/、/e/ 母音區分，配合 App 0.75x 慢速跟讀"
   },
   {
     id: "t2",
@@ -428,13 +428,12 @@ Start now by greeting me slowly and asking one simple question about my day.`
 const STORAGE_KEY = "bno_b2_english_state_v1";
 
 function getTodayStr() {
-  return new Date().toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
 }
 
 function getYesterdayStr() {
-  const d = new Date();
-  d.setDate(d.getDate() - 1);
-  return d.toISOString().slice(0, 10);
+  const d = new Date(Date.now() - 86400000);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(d);
 }
 
 function loadState() {
@@ -709,8 +708,9 @@ function renderPhrases() {
         <div class="sub-options">${optionsHTML}</div>
         <div class="phrase-tip">💡 ${p.tip}</div>
         <div class="phrase-actions">
-          <button class="btn btn-primary" data-speak="${encodeURIComponent(fullSentence)}" data-rate="1.0">🔊 正常 (1.0x)</button>
-          <button class="btn btn-outline" data-speak="${encodeURIComponent(fullSentence)}" data-rate="0.75">🐢 慢速 (0.75x)</button>
+          <button class="btn btn-primary" data-speak="${encodeURIComponent(fullSentence)}" data-rate="1.0">🔊 正常</button>
+          <button class="btn btn-outline" data-speak="${encodeURIComponent(fullSentence)}" data-rate="0.75">🐢 慢速</button>
+          <button class="btn-copy-sm" data-copy-phrase="${encodeURIComponent(fullSentence)}">📋</button>
         </div>
       </div>
     `;
@@ -733,6 +733,12 @@ function renderPhrases() {
       const text = decodeURIComponent(btn.dataset.speak);
       const rate = Number(btn.dataset.rate);
       speakUK(text, rate);
+    });
+  });
+
+  container.querySelectorAll("[data-copy-phrase]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      copyTextFallback(decodeURIComponent(btn.dataset.copyPhrase));
     });
   });
 
@@ -767,7 +773,10 @@ function renderIPA() {
 
   container.innerHTML = filtered.map(item => `
     <div class="card">
-      <div class="ipa-title">${item.ipa}</div>
+      <div class="ipa-top">
+        <div class="ipa-title">${item.ipa}</div>
+        <button class="btn-mini" data-ab="${item.words.slice(0,2).map(w=>w.word).join('|')}">⇄ A/B 對比</button>
+      </div>
       <div class="ipa-mistake">⚠️ ${item.mistake}</div>
       <div class="ipa-tip">👄 ${item.tip}</div>
       <div class="word-pairs">
@@ -784,6 +793,14 @@ function renderIPA() {
   container.querySelectorAll(".word-btn").forEach(btn => {
     btn.addEventListener("click", () => {
       speakUK(btn.dataset.word, 0.85);
+    });
+  });
+
+  container.querySelectorAll("[data-ab]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const [w1, w2] = btn.dataset.ab.split("|");
+      speakUK(w1, 0.82);
+      setTimeout(() => speakUK(w2, 0.82), 950);
     });
   });
 }
@@ -896,3 +913,67 @@ updateTimerUI();
 renderPhrases();
 renderIPA();
 renderAI();
+
+document.getElementById("btn-rescue-15").addEventListener("click", () => {
+  const rec = getTodayRecord();
+  ["t1", "t2"].forEach(id => {
+    if (!rec.tasks.includes(id)) {
+      rec.tasks.push(id);
+      const t = DAILY_TASKS.find(x => x.id === id);
+      state.totalMins += t.mins;
+    }
+  });
+  saveState();
+  renderChecklist();
+  updateStreakAndHeader();
+  showToast("⚡ 已完成 15 分鐘保底包，火焰已點亮！");
+});
+
+const backupModal = document.getElementById("backup-modal");
+const backupTextarea = document.getElementById("backup-textarea");
+document.getElementById("btn-open-backup").addEventListener("click", () => {
+  backupTextarea.value = JSON.stringify(state, null, 2);
+  backupModal.classList.remove("hidden");
+});
+document.getElementById("btn-close-backup").addEventListener("click", () => {
+  backupModal.classList.add("hidden");
+});
+document.getElementById("btn-export-json").addEventListener("click", () => {
+  backupTextarea.value = JSON.stringify(state, null, 2);
+  copyTextFallback(backupTextarea.value);
+});
+document.getElementById("btn-import-json").addEventListener("click", () => {
+  try {
+    const parsed = JSON.parse(backupTextarea.value);
+    if (typeof parsed !== "object" || parsed === null) throw new Error("invalid");
+    state = { ...loadState(), ...parsed };
+    saveState();
+    updateStreakAndHeader();
+    renderChecklist();
+    renderPhrases();
+    showToast("✅ 學習紀錄已還原！");
+    backupModal.classList.add("hidden");
+  } catch {
+    showToast("❌ JSON 格式有誤，請檢查後再貼上");
+  }
+});
+document.getElementById("btn-reset-today").addEventListener("click", () => {
+  const rec = getTodayRecord();
+  const removed = rec.tasks.reduce((s, id) => {
+    const t = DAILY_TASKS.find(x => x.id === id);
+    return s + (t ? t.mins : 0);
+  }, 0) + (rec.bonusMins || 0);
+  state.totalMins = Math.max(0, state.totalMins - removed);
+  rec.tasks = [];
+  rec.bonusMins = 0;
+  saveState();
+  renderChecklist();
+  updateStreakAndHeader();
+  showToast("↺ 已重設今日勾選");
+});
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  });
+}
