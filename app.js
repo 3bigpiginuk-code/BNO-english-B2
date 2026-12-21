@@ -1,10 +1,10 @@
-// 版本：v2026-12-21-g（底稿：v2026-12-21-f）— 新增「英式自然拼讀 Phonics」模組（26 單字母 + 20 CVC + 20 字母組合 + 17 Magic E）
+// 版本：v2026-12-21-h（底稿：v2026-12-21-g）— 修復 CVC 逐粒跟讀發音（Web Audio 節奏提示 + 整字 en-GB TTS + 防撞車/停止清理）
 // 新增修正：
 // 1. 畫面頂部與備份視窗顯示版本號（APP_VERSION），方便即時確認是否已載入最新版。
 // 2. Service Worker 改用 updateViaCache: 'none'＋主動 update()＋controllerchange 單次自動重整，避免發佈新版後仍卡舊快取。
 // 3. getWeeklyActiveDays() 改用 UTC 日曆加減避開英國日光節約時間（DST）邊界偏移，且未達保底時固定顯示本週 X/7 天。
 // 4. 動態同步 #btn-warmup-done 按鈕文字（未做 t1 顯示「記 t1 +10分」，已完成才顯示「+5分」），避免文案與實際計分不一致。
-const APP_VERSION = "v2026-12-21-g";
+const APP_VERSION = "v2026-12-21-h";
 // 變更摘要：
 // 1. 5分鐘熱身操新增「每分鐘關鍵單字慢速跟讀按鈕」（100% 離線 TTS 0.75x），隨倒數分鐘自動切換單字。
 // 2. 執行清單加上「直達對應分頁／外部練習網站」小按鈕，並將「✓ 完成 (+5分)」與 t1 任務連動以防重複計時。
@@ -71,20 +71,20 @@ const WARMUP_STEPS = [
 ];
 
 const WARMUP_WORDS = [
-  ["water", "about", "go", "cold"],
-  ["three", "this", "very", "zoo"],
-  ["sheep", "ship", "bad", "bed"],
-  ["milk", "school", "right", "light"],
-  ["good", "work", "books", "bags"]
+ ["water", "about", "go", "cold"],
+ ["three", "this", "very", "zoo"],
+ ["sheep", "ship", "bad", "bed"],
+ ["milk", "school", "right", "light"],
+ ["good", "work", "books", "bags"]
 ];
 
 const TASK_ACTIONS = {
-  t1: { type: "tabs", targets: [{ target: "tab-ipa", label: "前往糾音" }, { target: "tab-phonics", label: "自然拼讀" }] },
-  t2: { type: "url", url: "https://www.duolingo.com/", label: "開啟 Duolingo" },
-  t3: { type: "url", url: "https://listenaminute.com/", label: "開啟短文" },
-  t4: { type: "url", url: "https://listenaminute.com/", label: "開啟逐字稿" },
-  t5: { type: "tab", target: "tab-phrases", label: "生活句型" },
-  t6: { type: "tab", target: "tab-ai", label: "AI 教練" }
+ t1: { type: "tabs", targets: [{ target: "tab-ipa", label: "前往糾音" }, { target: "tab-phonics", label: "自然拼讀" }] },
+ t2: { type: "url", url: "https://www.duolingo.com/", label: "開啟 Duolingo" },
+ t3: { type: "url", url: "https://listenaminute.com/", label: "開啟短文" },
+ t4: { type: "url", url: "https://listenaminute.com/", label: "開啟逐字稿" },
+ t5: { type: "tab", target: "tab-phrases", label: "生活句型" },
+ t6: { type: "tab", target: "tab-ai", label: "AI 教練" }
 };
 
 const PHRASES = [
@@ -589,15 +589,15 @@ function getYesterdayStr() {
 }
 
 function getWeeklyActiveDays() {
-  if (!isPlainObject(state.dailyLog)) return 0;
-  const [y, m, d] = getTodayStr().split("-").map(Number);
-  let count = 0;
-  for (let i = 0; i < 7; i++) {
-    const dt = new Date(Date.UTC(y, m - 1, d - i));
-    const key = dt.toISOString().slice(0, 10);
-    if (getRecordMins(state.dailyLog[key]) >= 15) count++;
-  }
-  return count;
+ if (!isPlainObject(state.dailyLog)) return 0;
+ const [y, m, d] = getTodayStr().split("-").map(Number);
+ let count = 0;
+ for (let i = 0; i < 7; i++) {
+ const dt = new Date(Date.UTC(y, m - 1, d - i));
+ const key = dt.toISOString().slice(0, 10);
+ if (getRecordMins(state.dailyLog[key]) >= 15) count++;
+ }
+ return count;
 }
 
 let storageReadFailed = false;
@@ -749,7 +749,7 @@ function updateStreakAndHeader() {
 }
 
 // ==========================================
-// 3. 英式英語 TTS 發音引擎（Web Speech API）
+// 3. 英式英語 TTS 發音引擎（Web Speech API + Web Audio CVC 節奏提示）
 // ==========================================
 
 let cachedVoices = [];
@@ -765,10 +765,50 @@ if ("speechSynthesis" in window) {
 
 let abTimer = null;
 let blendTimers = [];
+let phonicsAudioCtx = null;
+let phonicsAudioTimers = [];
+
+function getPhonicsAudioContext() {
+ const AudioCtx = window.AudioContext || window.webkitAudioContext;
+ if (!AudioCtx) return null;
+ if (!phonicsAudioCtx) {
+ phonicsAudioCtx = new AudioCtx();
+ }
+ if (phonicsAudioCtx.state === "suspended") {
+ phonicsAudioCtx.resume().catch(() => {});
+ }
+ return phonicsAudioCtx;
+}
+
+function clearPhonicsAudio() {
+ phonicsAudioTimers.forEach(id => clearTimeout(id));
+ phonicsAudioTimers = [];
+}
+
+function playTilePulse(idx, isVowel) {
+ const ctx = getPhonicsAudioContext();
+ if (!ctx) return;
+ const now = ctx.currentTime;
+ const osc = ctx.createOscillator();
+ const gain = ctx.createGain();
+ const baseFreq = isVowel ? 520 : 410 + idx * 45;
+ osc.type = "sine";
+ osc.frequency.setValueAtTime(baseFreq, now);
+
+ gain.gain.setValueAtTime(0.0001, now);
+ gain.gain.exponentialRampToValueAtTime(0.06, now + 0.015);
+ gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+
+ osc.connect(gain);
+ gain.connect(ctx.destination);
+ osc.start(now);
+ osc.stop(now + 0.16);
+}
 
 function clearBlendTimers() {
  blendTimers.forEach(id => clearTimeout(id));
  blendTimers = [];
+ clearPhonicsAudio();
  document.querySelectorAll(".blending-active").forEach(el => el.classList.remove("blending-active"));
 }
 
@@ -850,15 +890,15 @@ function renderChecklist() {
  <div class="task-title">${task.title}</div>
  <div class="task-desc">${task.desc}</div>
  ${(() => {
-   const act = TASK_ACTIONS[task.id];
-   if (!act) return "";
-   if (act.type === "tabs" && Array.isArray(act.targets)) {
-     return `<div class="task-quick-actions">${act.targets.map(item => `<button type="button" class="btn-mini" data-go-tab="${item.target}">${item.label} →</button>`).join("")}</div>`;
-   }
-   if (act.type === "tab") {
-     return `<div style="margin-top:8px"><button type="button" class="btn-mini" data-go-tab="${act.target}">${act.label} →</button></div>`;
-   }
-   return `<div style="margin-top:8px"><a class="btn-mini" href="${act.url}" target="_blank" rel="noopener noreferrer" style="text-decoration:none" data-ext-link="1">${act.label} ↗</a></div>`;
+ const act = TASK_ACTIONS[task.id];
+ if (!act) return "";
+ if (act.type === "tabs" && Array.isArray(act.targets)) {
+ return `<div class="task-quick-actions">${act.targets.map(item => `<button type="button" class="btn-mini" data-go-tab="${item.target}">${item.label} →</button>`).join("")}</div>`;
+ }
+ if (act.type === "tab") {
+ return `<div style="margin-top:8px"><button type="button" class="btn-mini" data-go-tab="${act.target}">${act.label} →</button></div>`;
+ }
+ return `<div style="margin-top:8px"><a class="btn-mini" href="${act.url}" target="_blank" rel="noopener noreferrer" style="text-decoration:none" data-ext-link="1">${act.label} ↗</a></div>`;
  })()}
  </div>
  </div>
@@ -867,72 +907,70 @@ function renderChecklist() {
 
  container.querySelectorAll("[data-go-tab]").forEach(btn => {
  btn.addEventListener("click", e => {
-   e.stopPropagation();
-   const targetTab = btn.dataset.goTab;
-   const navBtn = document.querySelector(`.nav-btn[data-target="${targetTab}"]`);
-   if (navBtn) navBtn.click();
+ e.stopPropagation();
+ const targetTab = btn.dataset.goTab;
+ const navBtn = document.querySelector(`.nav-btn[data-target="${targetTab}"]`);
+ if (navBtn) navBtn.click();
  });
  });
 
  container.querySelectorAll("[data-ext-link]").forEach(link => {
  link.addEventListener("click", e => {
-   e.stopPropagation();
+ e.stopPropagation();
  });
  });
 
- // 動態同步熱身完成按鈕文案（未完成 t1 時會自動勾選 t1 +10分）
  const warmupDoneBtn = document.getElementById("btn-warmup-done");
  if (warmupDoneBtn) {
-   if (!rec.tasks.includes("t1")) {
-     warmupDoneBtn.textContent = "✓ 完成 (記 t1 +10分)";
-     warmupDoneBtn.title = "自動勾選今日 t1 任務（+10 分鐘，防重複計時）";
-   } else {
-     warmupDoneBtn.textContent = "✓ 完成 (+5分)";
-     warmupDoneBtn.title = "t1 已完成，改為額外記錄 5 分鐘鏡前熱身（可用 -5分 撤銷）";
-   }
+ if (!rec.tasks.includes("t1")) {
+ warmupDoneBtn.textContent = "✓ 完成 (記 t1 +10分)";
+ warmupDoneBtn.title = "自動勾選今日 t1 任務（+10 分鐘，防重複計時）";
+ } else {
+ warmupDoneBtn.textContent = "✓ 完成 (+5分)";
+ warmupDoneBtn.title = "t1 已完成，改為額外記錄 5 分鐘鏡前熱身（可用 -5分 撤銷）";
+ }
  }
 
- // 動態同步「-5分 撤銷」按鈕，避免手滑多按 bonusMins 無法退回
  const bonusBtn = document.getElementById("btn-bonus-mins");
  if (bonusBtn && bonusBtn.parentNode) {
-   let undoBtn = document.getElementById("btn-bonus-undo");
-   if (rec.bonusMins >= 5) {
-     if (!undoBtn) {
-       undoBtn = document.createElement("button");
-       undoBtn.type = "button";
-       undoBtn.id = "btn-bonus-undo";
-       undoBtn.className = "btn-mini";
-       undoBtn.title = "撤銷 5 分鐘手動加時紀錄";
-       undoBtn.textContent = "-5分";
-       undoBtn.addEventListener("click", () => {
-         syncDayRollover();
-         const liveRec = getTodayRecord();
-         const curBonus = liveRec.bonusMins || 0;
-         if (curBonus <= 0) return;
-         const delta = Math.min(5, curBonus);
-         const prevTodayMins = getRecordMins(liveRec);
-         const prevTotalMins = state.totalMins;
-         const prevStreak = state.streak;
-         const prevLastLitDate = state.lastLitDate;
-         liveRec.bonusMins = curBonus - delta;
-         state.totalMins = Math.max(0, state.totalMins - delta);
-         const rolledBack = rollbackTodayFlameIfNeeded(prevTodayMins, getRecordMins(liveRec));
-         if (!saveState()) {
-           liveRec.bonusMins = curBonus;
-           state.totalMins = prevTotalMins;
-           state.streak = prevStreak;
-           state.lastLitDate = prevLastLitDate;
-           return;
-         }
-         renderChecklist();
-         updateStreakAndHeader();
-         showToast(rolledBack ? `↺ 已撤銷 ${delta} 分鐘加時，火焰已同步回滾` : `↺ 已撤銷 ${delta} 分鐘手動加時`);
-       });
-       bonusBtn.parentNode.appendChild(undoBtn);
-     }
-   } else if (undoBtn) {
-     undoBtn.remove();
-   }
+ let undoBtn = document.getElementById("btn-bonus-undo");
+ if (rec.bonusMins >= 5) {
+ if (!undoBtn) {
+ undoBtn = document.createElement("button");
+ undoBtn.type = "button";
+ undoBtn.id = "btn-bonus-undo";
+ undoBtn.className = "btn-mini";
+ undoBtn.title = "撤銷 5 分鐘手動加時紀錄";
+ undoBtn.textContent = "-5分";
+ undoBtn.addEventListener("click", () => {
+ syncDayRollover();
+ const liveRec = getTodayRecord();
+ const curBonus = liveRec.bonusMins || 0;
+ if (curBonus <= 0) return;
+ const delta = Math.min(5, curBonus);
+ const prevTodayMins = getRecordMins(liveRec);
+ const prevTotalMins = state.totalMins;
+ const prevStreak = state.streak;
+ const prevLastLitDate = state.lastLitDate;
+ liveRec.bonusMins = curBonus - delta;
+ state.totalMins = Math.max(0, state.totalMins - delta);
+ const rolledBack = rollbackTodayFlameIfNeeded(prevTodayMins, getRecordMins(liveRec));
+ if (!saveState()) {
+ liveRec.bonusMins = curBonus;
+ state.totalMins = prevTotalMins;
+ state.streak = prevStreak;
+ state.lastLitDate = prevLastLitDate;
+ return;
+ }
+ renderChecklist();
+ updateStreakAndHeader();
+ showToast(rolledBack ? `↺ 已撤銷 ${delta} 分鐘加時，火焰已同步回滾` : `↺ 已撤銷 ${delta} 分鐘手動加時`);
+ });
+ bonusBtn.parentNode.appendChild(undoBtn);
+ }
+ } else if (undoBtn) {
+ undoBtn.remove();
+ }
  }
 
  container.querySelectorAll(".task-item").forEach(el => {
@@ -1005,26 +1043,25 @@ function updateTimerUI() {
  const guideEl = document.getElementById("warmup-step-text");
  guideEl.textContent = WARMUP_STEPS[stepIdx];
 
- // 動態產生當前分鐘的 100% 離線慢速跟讀單字按鈕（0.75x）
  let wordsBar = document.getElementById("warmup-words-bar");
  if (!wordsBar) {
-   wordsBar = document.createElement("div");
-   wordsBar.id = "warmup-words-bar";
-   wordsBar.className = "sub-options";
-   wordsBar.style.marginBottom = "10px";
-   guideEl.insertAdjacentElement("afterend", wordsBar);
+ wordsBar = document.createElement("div");
+ wordsBar.id = "warmup-words-bar";
+ wordsBar.className = "sub-options";
+ wordsBar.style.marginBottom = "10px";
+ guideEl.insertAdjacentElement("afterend", wordsBar);
  }
  if (wordsBar.dataset.step !== String(stepIdx)) {
-   wordsBar.dataset.step = String(stepIdx);
-   const words = WARMUP_WORDS[stepIdx] || [];
-   wordsBar.innerHTML = words.map(w =>
-     `<button type="button" class="sub-pill" data-warmup-word="${w}">🔊 ${w}</button>`
-   ).join("");
-   wordsBar.querySelectorAll("[data-warmup-word]").forEach(btn => {
-     btn.addEventListener("click", () => {
-       speakUK(btn.dataset.warmupWord, 0.75);
-     });
-   });
+ wordsBar.dataset.step = String(stepIdx);
+ const words = WARMUP_WORDS[stepIdx] || [];
+ wordsBar.innerHTML = words.map(w =>
+ `<button type="button" class="sub-pill" data-warmup-word="${w}">🔊 ${w}</button>`
+ ).join("");
+ wordsBar.querySelectorAll("[data-warmup-word]").forEach(btn => {
+ btn.addEventListener("click", () => {
+ speakUK(btn.dataset.warmupWord, 0.75);
+ });
+ });
  }
 }
 
@@ -1079,21 +1116,21 @@ document.getElementById("btn-warmup-done").addEventListener("click", () => {
  syncDayRollover();
  const rec = getTodayRecord();
  if (!rec.tasks.includes("t1")) {
-   const t1 = DAILY_TASKS.find(t => t.id === "t1");
-   const addMins = t1 ? t1.mins : 10;
-   rec.tasks.push("t1");
-   state.totalMins += addMins;
-   const saved = saveState();
-   renderChecklist();
-   updateStreakAndHeader();
-   if (saved) showToast(`🪞 熱身完成！已自動勾選 t1 任務 (+${addMins} 分鐘，防重複計時)`);
+ const t1 = DAILY_TASKS.find(t => t.id === "t1");
+ const addMins = t1 ? t1.mins : 10;
+ rec.tasks.push("t1");
+ state.totalMins += addMins;
+ const saved = saveState();
+ renderChecklist();
+ updateStreakAndHeader();
+ if (saved) showToast(`🪞 熱身完成！已自動勾選 t1 任務 (+${addMins} 分鐘，防重複計時)`);
  } else {
-   rec.bonusMins = (rec.bonusMins || 0) + 5;
-   state.totalMins += 5;
-   const saved = saveState();
-   renderChecklist();
-   updateStreakAndHeader();
-   if (saved) showToast("🪞 已額外記錄 5 分鐘鏡前熱身 (+5 分鐘，可用「-5分」撤銷)");
+ rec.bonusMins = (rec.bonusMins || 0) + 5;
+ state.totalMins += 5;
+ const saved = saveState();
+ renderChecklist();
+ updateStreakAndHeader();
+ if (saved) showToast("🪞 已額外記錄 5 分鐘鏡前熱身 (+5 分鐘，可用「-5分」撤銷)");
  }
 });
 
@@ -1410,7 +1447,7 @@ function renderAI() {
 
 
 // ==========================================
-// 4B. 英式自然拼讀 Phonics 模組（v2026-12-21-g）
+// 4B. 英式自然拼讀 Phonics 模組（v2026-12-21-h）
 // 依據英國 Letters & Sounds / SATPIN 順序設計，全數離線 en-GB 發音
 // ==========================================
 
@@ -1424,21 +1461,21 @@ const PHONICS_LETTER_SETS = [
 
 const PHONICS_LETTERS = [
  { ch: "s", set: "set1", vowel: false, ipa: "/s/", word: "sun", wordIpa: "/sʌn/", zh: "太陽", tip: "純音拉長「嘶——」，舌尖近牙背送氣，唔好加「啊」尾音。" },
- { ch: "a", set: "set1", vowel: true,  ipa: "/æ/", word: "apple", wordIpa: "/ˈæp.əl/", zh: "蘋果", tip: "短母音：下巴張開兩隻手指闊，短促有力，唔好讀成粵語「呀」或「誒」。" },
+ { ch: "a", set: "set1", vowel: true, ipa: "/æ/", word: "apple", wordIpa: "/ˈæp.əl/", zh: "蘋果", tip: "短母音：下巴張開兩隻手指闊，短促有力，唔好讀成粵語「呀」或「誒」。" },
  { ch: "t", set: "set1", vowel: false, ipa: "/t/", word: "tap", wordIpa: "/tæp/", zh: "水龍頭", tip: "純清爆破音：舌尖輕點上牙齦後彈氣，只送氣唔出聲。" },
  { ch: "p", set: "set1", vowel: false, ipa: "/p/", word: "pan", wordIpa: "/pæn/", zh: "平底鍋", tip: "雙唇抿埋再爆氣，純氣音，避免讀成「帕/pah」。" },
- { ch: "i", set: "set1", vowel: true,  ipa: "/ɪ/", word: "ink", wordIpa: "/ɪŋk/", zh: "墨水", tip: "短促放鬆嘅「伊」，嘴角唔使拉太闊（短過 sheep 嘅 /iː/）。" },
+ { ch: "i", set: "set1", vowel: true, ipa: "/ɪ/", word: "ink", wordIpa: "/ɪŋk/", zh: "墨水", tip: "短促放鬆嘅「伊」，嘴角唔使拉太闊（短過 sheep 嘅 /iː/）。" },
  { ch: "n", set: "set1", vowel: false, ipa: "/n/", word: "net", wordIpa: "/net/", zh: "網", tip: "舌尖頂住上牙齦，由鼻腔發出輕輕嘅「唔——」（切忌同 l 混淆）。" },
  { ch: "c", set: "set2", vowel: false, ipa: "/k/", word: "cat", wordIpa: "/kæt/", zh: "貓", tip: "硬 c（喺 a/o/u 前）：喉嚨後部輕爆氣 /k/，唔加尾音。" },
  { ch: "k", set: "set2", vowel: false, ipa: "/k/", word: "kid", wordIpa: "/kɪd/", zh: "小孩", tip: "同硬 c 發完全一樣嘅純 /k/ 音（常見喺 i/e 前）。" },
- { ch: "e", set: "set2", vowel: true,  ipa: "/e/", word: "egg", wordIpa: "/eɡ/", zh: "蛋", tip: "下巴開度約一指闊，比 /æ/ 細好多，讀短促乾淨嘅 /e/。" },
+ { ch: "e", set: "set2", vowel: true, ipa: "/e/", word: "egg", wordIpa: "/eɡ/", zh: "蛋", tip: "下巴開度約一指闊，比 /æ/ 細好多，讀短促乾淨嘅 /e/。" },
  { ch: "h", set: "set2", vowel: false, ipa: "/h/", word: "hat", wordIpa: "/hæt/", zh: "帽", tip: "純哈氣「呵——」，完全唔震聲帶。" },
  { ch: "r", set: "set2", vowel: false, ipa: "/r/", word: "red", wordIpa: "/red/", zh: "紅色", tip: "嘴唇微圓嘟起，舌尖向上捲起但唔碰上顎（英式字尾通常唔捲舌）。" },
  { ch: "m", set: "set2", vowel: false, ipa: "/m/", word: "map", wordIpa: "/mæp/", zh: "地圖", tip: "雙唇緊閉，鼻腔哼出長音「唔——」。" },
  { ch: "d", set: "set2", vowel: false, ipa: "/d/", word: "dog", wordIpa: "/dɒɡ/", zh: "狗", tip: "舌尖點上牙齦震聲帶彈開，記得要輕短，唔好拖長「達」。" },
  { ch: "g", set: "set3", vowel: false, ipa: "/ɡ/", word: "goat", wordIpa: "/ɡəʊt/", zh: "山羊", tip: "硬 g：舌根頂軟顎輕震聲帶彈開，留意唔好吞咗字尾嘅 /ɡ/。" },
- { ch: "o", set: "set3", vowel: true,  ipa: "/ɒ/", word: "orange", wordIpa: "/ˈɒr.ɪndʒ/", zh: "橙", tip: "正宗英式短 /ɒ/：嘴唇圓細、短促開口（同美式拉長唔同）。" },
- { ch: "u", set: "set3", vowel: true,  ipa: "/ʌ/", word: "cup", wordIpa: "/kʌp/", zh: "杯", tip: "放鬆下巴短促「呃」，唔好嘟嘴（英國南部標準口音）。" },
+ { ch: "o", set: "set3", vowel: true, ipa: "/ɒ/", word: "orange", wordIpa: "/ˈɒr.ɪndʒ/", zh: "橙", tip: "正宗英式短 /ɒ/：嘴唇圓細、短促開口（同美式拉長唔同）。" },
+ { ch: "u", set: "set3", vowel: true, ipa: "/ʌ/", word: "cup", wordIpa: "/kʌp/", zh: "杯", tip: "放鬆下巴短促「呃」，唔好嘟嘴（英國南部標準口音）。" },
  { ch: "l", set: "set3", vowel: false, ipa: "/l/", word: "leg", wordIpa: "/leɡ/", zh: "腳", tip: "舌尖頂實上牙齦送聲；喺字尾（milk/school）舌根要稍微向後沉。" },
  { ch: "f", set: "set3", vowel: false, ipa: "/f/", word: "fish", wordIpa: "/fɪʃ/", zh: "魚", tip: "上門牙輕放喺下唇邊，純送氣拉長「夫——」。" },
  { ch: "b", set: "set3", vowel: false, ipa: "/b/", word: "bus", wordIpa: "/bʌs/", zh: "巴士", tip: "雙唇合埋輕震聲帶彈開，短促乾淨，切忌讀「巴」。" },
@@ -1652,7 +1689,7 @@ function renderPhonicsLetters(container) {
 
 function renderPhonicsCVC(container) {
  const intro = `<div class="card" style="padding:12px 14px;margin-bottom:10px">
- <p class="helper-text" style="margin:0"><span aria-hidden="true">💡</span> <strong>拼讀法：</strong>撳「逐粒跟讀」會按節奏高亮 3 個字母，再播慢速英式整字發音；黃色格子係短母音。嘗試自己先出聲將三粒純音連埋一齊！</p>
+ <p class="helper-text" style="margin:0"><span aria-hidden="true">💡</span> <strong>拼讀法：</strong>撳「逐粒跟讀」會按節奏高亮 3 個字母並播出柔和拍子提示，再播慢速英式整字發音；黃色格子係短母音。嘗試自己先出聲將三粒純音連埋一齊！</p>
  </div>`;
 
  const groupsHtml = PHONICS_CVC_GROUPS.map(grp => {
@@ -1689,17 +1726,24 @@ function renderPhonicsCVC(container) {
  container.innerHTML = intro + groupsHtml;
 
  container.querySelectorAll("[data-cvc-blend]").forEach(btn => {
- btn.addEventListener("click", () => {
+ btn.addEventListener("click", e => {
+ e.stopPropagation();
  const word = btn.dataset.cvcBlend;
+ const item = PHONICS_CVC.find(w => w.word === word);
  stopSpeech();
  const pTab = document.getElementById("tab-phonics");
  if (!pTab || !pTab.classList.contains("active") || document.hidden) return;
+
+ getPhonicsAudioContext();
+
  [0, 1, 2].forEach(idx => {
  const t = setTimeout(() => {
  if (!pTab.classList.contains("active") || document.hidden) return;
  document.querySelectorAll(".blending-active").forEach(el => el.classList.remove("blending-active"));
  const tileEl = container.querySelector(`[data-cvc-tile="${word}-${idx}"]`);
  if (tileEl) tileEl.classList.add("blending-active");
+ const isVowel = Boolean(item && item.tiles && item.tiles[idx] && item.tiles[idx][2]);
+ playTilePulse(idx, isVowel);
  }, idx * 420);
  blendTimers.push(t);
  });
@@ -2072,16 +2116,16 @@ if ("serviceWorker" in navigator) {
  let swRefreshing = false;
  const hadController = Boolean(navigator.serviceWorker.controller);
  navigator.serviceWorker.addEventListener("controllerchange", () => {
-  if (!hadController || swRefreshing) return;
-  swRefreshing = true;
-  window.location.reload();
+ if (!hadController || swRefreshing) return;
+ swRefreshing = true;
+ window.location.reload();
  });
  window.addEventListener("load", () => {
-  navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
-   .then((reg) => {
-    if (reg.waiting) reg.waiting.postMessage({ type: "SKIP_WAITING" });
-    reg.update().catch(() => {});
-   })
-   .catch(() => {});
+ navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
+ .then((reg) => {
+ if (reg.waiting) reg.waiting.postMessage({ type: "SKIP_WAITING" });
+ reg.update().catch(() => {});
+ })
+ .catch(() => {});
  });
 }

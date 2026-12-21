@@ -1,21 +1,14 @@
-// 版本：v2026-12-21-g（底稿：v2026-12-21-f）— 升級快取版本並同步 ?v=2026-12-21-g（新增 Phonics 模組）
-// 變更摘要（快取策略重構）：
-// 1. 改採 Network-First（含 2.5 秒逾時退回快取，cache: "no-cache"）取代原本不等待寫入的 SWR，解決發佈新版後卡舊檔與 HTML/JS 版本錯配，同時確保弱網 3 秒內可開啟、離線秒開。
-// 2. install 改以 no-cache 原子預快取 5 個核心檔（全部成功且 Content-Type 正確才 skipWaiting；失敗則刪除半套快取，保留舊版 SW）。
-// 3. 補齊 putCleanResponse() 清除 redirected／content-encoding／content-length 標頭（修正 Cloudflare Pages /index.html → / 導轉在 Safari/Chromium 離線報錯）。
-// 4. activate 僅清理 bno-b2-cache- 前綴的舊快取，避免誤刪同源其他快取；補上 SKIP_WAITING 訊息支援。
-// 5. fetch 僅攔截同源 HTTP/HTTPS 非 Range 的 GET 請求，略過 sw.js 本身；以 event.waitUntil 保護背景快取更新，防止 SW 提早休眠中斷寫入；離線且無快取時回傳 503 而非 undefined。
-
+// 版本：v2026-12-21-h（底稿：v2026-12-21-g）— 升級快取版本並同步 ?v=2026-12-21-h
 const CACHE_PREFIX = "bno-b2-cache-";
-const CACHE_NAME = "bno-b2-cache-v2026-12-21-g";
+const CACHE_NAME = "bno-b2-cache-v2026-12-21-h";
 const NETWORK_TIMEOUT_MS = 2500;
 
 const CORE_ASSETS = [
-  "./",
-  "./index.html",
-  "./style.css?v=2026-12-21-g",
-  "./app.js?v=2026-12-21-g",
-  "./manifest.json?v=2026-12-21-g"
+ "./",
+ "./index.html",
+ "./style.css?v=2026-12-21-h",
+ "./app.js?v=2026-12-21-h",
+ "./manifest.json?v=2026-12-21-h"
 ];
 
 function isExpectedContentType(pathOrKey, res) {
@@ -75,7 +68,6 @@ self.addEventListener("install", (event) => {
  try {
  await Promise.all(CORE_ASSETS.map((url) => precacheOne(cache, url)));
  } catch (err) {
- // 避免留下不完整的半套快取；讓瀏覽器保留舊版 SW 等待下次重試
  await caches.delete(CACHE_NAME);
  throw err;
  }
@@ -131,7 +123,6 @@ async function persistResponse(req, url, isNavigate, resClone) {
  }
  await putCleanResponse(cache, req, resClone);
  } catch {
- // 快取寫入失敗不中斷前景回應
  }
 }
 
@@ -169,7 +160,6 @@ self.addEventListener("fetch", (event) => {
  redirect: "follow"
  };
 
- // 同步註冊 waitUntil，確保即使逾時先退回快取，背景更新仍會寫入完成
  let resolveBg;
  const bgPromise = new Promise((resolve) => {
  resolveBg = resolve;
@@ -220,7 +210,6 @@ self.addEventListener("fetch", (event) => {
  if (winner.result.ok && winner.result.response) {
  return winner.result.response;
  }
- // 網路異常、非 200 或 Content-Type 不符（如 Wi-Fi 認證頁）時，優先退回有效快取
  return cached;
  })()
  );

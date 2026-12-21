@@ -1,11 +1,5 @@
 <!DOCTYPE html>
-<!-- 版本：v2026-12-21-g（底稿：v2026-12-21-a）— 顯示可見版本號、資源加上 ?v=2026-12-21-g 防舊快取、同步初始文案 -->
-<!-- 變更摘要（無障礙、行動端 PWA 與文案同步）： -->
-<!-- 1. 移除 viewport 的 maximum-scale=1.0 與 user-scalable=no，恢復雙指縮放（方便細看音標與護眼閱讀）。 -->
-<!-- 2. 補齊 mobile-web-app-capable、apple-mobile-web-app-title、description 與 inline SVG favicon（沿用 manifest.json 內嵌圖示，不增加外部快取檔）。 -->
-<!-- 3. 補齊靜態無障礙與語意屬性：全部按鈕加上 type="button"、裝飾 emoji 加 aria-hidden="true"、#btn-open-backup／#btn-close-backup 補 aria-label、#warmup-timer 補 role="timer"、#toast 補 role="status" aria-live="polite" aria-atomic="true"、#daily-status 補 aria-live="polite"、#backup-modal 補 aria-labelledby、進度條裝飾容器加 aria-hidden="true" 避免顯示停滯的 0%、分頁與篩選列補 aria-labelledby／aria-controls／role="group"（不寫死會過期的 aria-selected／aria-pressed）。 -->
-<!-- 4. #backup-textarea 補齊 aria-label 與 spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"，防止手機鍵盤自動改字破壞 JSON；補上 <noscript> 提示與 script defer。 -->
-<!-- 5. 同步初始畫面文案與 app.js 一致（距保底還差 15 分鐘、A1 破冰起步期、熱身第 1 分鐘、句型「📋」、SOS「🔊 試聽」、重設今日紀錄），避免首屏閃跳與語意落差。 -->
+<!-- 版本：v2026-12-21-h（底稿：v2026-12-21-g）— 顯示可見版本號、資源加上 ?v=2026-12-21-h 防舊快取、同步初始文案 -->
 <html lang="zh-Hant">
 <head>
  <meta charset="UTF-8">
@@ -18,15 +12,15 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
  <title>BNO 4年英語 B2 通關</title>
  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='110' fill='%231e3a8a'/%3E%3Ctext x='50%25' y='46%25' font-size='180' text-anchor='middle' dominant-baseline='middle' fill='%23ffffff' font-family='sans-serif' font-weight='bold'%3EB2%3C/text%3E%3Ctext x='50%25' y='74%25' font-size='64' text-anchor='middle' dominant-baseline='middle' fill='%23fbbf24' font-family='sans-serif' font-weight='bold'%3EUK GESE 7%3C/text%3E%3C/svg%3E">
- <link rel="manifest" href="manifest.json?v=2026-12-21-g">
- <link rel="stylesheet" href="style.css?v=2026-12-21-g">
+ <link rel="manifest" href="manifest.json?v=2026-12-21-h">
+ <link rel="stylesheet" href="style.css?v=2026-12-21-h">
 </head>
 <body>
  <header class="app-header">
  <div class="header-top">
  <div>
  <h1><span aria-hidden="true">🇬🇧</span> BNO 4年英語 B2 通關</h1>
- <p class="subtitle">CEFR A1 → Trinity GESE Grade 7 <span id="app-version" class="version-tag">v2026-12-21-g</span></p>
+ <p class="subtitle">CEFR A1 → Trinity GESE Grade 7 <span id="app-version" class="version-tag">v2026-12-21-h</span></p>
  </div>
  <div class="header-actions">
  <div class="streak-badge" title="每日完成至少 15 分鐘即可延續火焰">
@@ -63,7 +57,6 @@
  </div>
  </noscript>
 
- <!-- 分頁 1：今日打卡 & 5分鐘熱身計時器 -->
  <section id="tab-daily" class="tab-panel active" aria-labelledby="heading-daily">
  <div class="card timer-card">
  <div class="card-header">
@@ -91,7 +84,6 @@
  <div id="checklist-container" class="stack-list"></div>
  </section>
 
- <!-- 分頁 2：15 個英國高頻生活句型 -->
  <section id="tab-phrases" class="tab-panel" aria-labelledby="heading-phrases">
  <div class="section-title-row">
  <h2 id="heading-phrases"><span aria-hidden="true">💬</span> 英國生活高頻句型庫</h2>
@@ -111,7 +103,6 @@
  <div id="phrases-container" class="stack-list"></div>
  </section>
 
- <!-- 分頁 3：英式自然拼讀 Phonics -->
  <section id="tab-phonics" class="tab-panel" aria-labelledby="heading-phonics">
  <div class="card phonics-hero-card">
  <div class="card-header">
@@ -128,7 +119,7 @@
  </div>
  <button type="button" id="btn-phonics-stop" class="btn-mini btn-stop-sm" title="立即停止語音"><span aria-hidden="true">⏹</span> 停聲</button>
  </div>
- <p class="phonics-offline-note"><span aria-hidden="true">ℹ️</span> 100% 離線英式發音（Web Speech en-GB）。單字母會播「示範字」或「字母名」，純子音請跟口型提示讀，切忌加「啊」尾音。</p>
+ <p class="phonics-offline-note"><span aria-hidden="true">ℹ️</span> 100% 離線英式發音（Web Speech en-GB）。CVC 逐粒跟讀會播柔和拍子提示再讀整字；單字母會播「示範字」或「字母名」，切忌加「啊」尾音。</p>
  </div>
 
  <div class="filter-scroll" id="phonics-filters" role="group" aria-label="自然拼讀模組切換">
@@ -141,7 +132,6 @@
  <div id="phonics-container"></div>
  </section>
 
- <!-- 分頁 4：粵語糾音室 & 前置鏡頭鏡子 -->
  <section id="tab-ipa" class="tab-panel" aria-labelledby="heading-ipa">
  <div class="card mirror-card">
  <div class="mirror-header">
@@ -168,7 +158,6 @@
  <div id="ipa-container" class="stack-list"></div>
  </section>
 
- <!-- 分頁 5：Gemini Live AI 語音教練指令 -->
  <section id="tab-ai" class="tab-panel" aria-labelledby="heading-ai">
  <div class="card sos-card">
  <h2 id="heading-ai"><span aria-hidden="true">🆘</span> 語音對話「防卡關」4 句求救口令</h2>
@@ -184,7 +173,6 @@
  </section>
  </main>
 
- <!-- 備份與還原 Modal -->
  <div id="backup-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="backup-modal-title">
  <div class="modal-card">
  <div class="card-header">
@@ -198,7 +186,7 @@
  </div>
  <textarea id="backup-textarea" class="backup-box" rows="6" aria-label="學習紀錄 JSON 內容" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="按「複製 JSON」會顯示紀錄，或在此貼上備份 JSON 後按「貼上還原」"></textarea>
  <button type="button" id="btn-reset-today" class="btn btn-outline" style="width:100%;margin-top:8px" title="清除今日任務勾選與加時紀錄（會先跳出確認視窗）">↺ 重設今日紀錄</button>
- <p class="version-footer">目前版本：<span id="backup-version">v2026-12-21-g</span></p>
+ <p class="version-footer">目前版本：<span id="backup-version">v2026-12-21-h</span></p>
  </div>
  </div>
 
@@ -227,6 +215,6 @@
 
  <div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
 
- <script src="app.js?v=2026-12-21-g" defer></script>
+ <script src="app.js?v=2026-12-21-h" defer></script>
 </body>
 </html>
