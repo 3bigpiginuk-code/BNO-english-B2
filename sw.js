@@ -1,15 +1,15 @@
-// 版本：v2026-12-21-k（底稿：v2026-12-21-j）— 升級快取至 v2026-12-21-k，強制更新含 runTTSAsync() 修復之 app.js
+// 版本：v2026-12-21-m（底稿：v2026-12-21-l）— 升級快取至 v2026-12-21-m（儲存失敗回滾、離線提示條、下載/匯入 .json 備份檔、漏日友善進度，連 26 粒純音 MP3）
 const CACHE_PREFIX = "bno-b2-cache-";
-const CACHE_NAME = "bno-b2-cache-v2026-12-21-k";
+const CACHE_NAME = "bno-b2-cache-v2026-12-21-m";
 const NETWORK_TIMEOUT_MS = 2500;
 const PHONICS_MANIFEST_URL = "./audio/phonics/manifest.json";
 
 const CORE_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=2026-12-21-k",
-  "./app.js?v=2026-12-21-k",
-  "./manifest.json?v=2026-12-21-k"
+  "./style.css?v=2026-12-21-m",
+  "./app.js?v=2026-12-21-m",
+  "./manifest.json?v=2026-12-21-m"
 ];
 
 function isExpectedContentType(pathOrKey, res) {
@@ -67,7 +67,7 @@ async function precacheOne(cache, url) {
 async function precacheOptionalPhonics(cache) {
   // Best-effort：未上傳音檔時唔會導致 SW install 失敗；已上傳則離線即時播得到
   try {
-    const res = await fetch(`${PHONICS_MANIFEST_URL}?v=2026-12-21-k`, { cache: "no-cache" });
+    const res = await fetch(`${PHONICS_MANIFEST_URL}?v=2026-12-21-m`, { cache: "no-cache" });
     if (!isUsableResponse(PHONICS_MANIFEST_URL, res)) return;
     const data = await res.clone().json();
     await putCleanResponse(cache, PHONICS_MANIFEST_URL, res.clone());
@@ -177,7 +177,7 @@ async function persistResponse(req, url, isNavigate, resClone) {
 
 function buildOfflineResponse(isNavigate) {
   if (isNavigate) {
-    const html = `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>離線狀態</title></head><body style="font-family:sans-serif;padding:24px;line-height:1.6;color:#1e293b;background:#f1f5f9;"><h1 style="font-size:20px;margin:0 0 8px;">目前處於離線狀態</h1><p style="margin:0 0 16px;">裝置尚未完成快取，請連線後重新開啟頁面。</p><button onclick="location.reload()" style="padding:10px 18px;border:none;border-radius:8px;background:#1e3a8a;color:#fff;font-size:15px;">重新載入</button></body></html>`;
+    const html = `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>離線狀態</title><style>body{font-family:sans-serif;padding:24px;line-height:1.6;color:#1e293b;background:#f1f5f9;}button{padding:12px 18px;min-height:44px;border:none;border-radius:10px;background:#1e3a8a;color:#fff;font-size:15px;font-weight:600;cursor:pointer;}@media (prefers-color-scheme:dark){body{color:#e2e8f0;background:#0b1120;}button{background:#2563eb;}}</style></head><body><h1 style="font-size:20px;margin:0 0 8px;">目前處於離線狀態</h1><p style="margin:0 0 16px;">裝置尚未完成快取，請連線後重新開啟頁面。</p><button onclick="location.reload()">重新載入</button></body></html>`;
     return new Response(html, {
       status: 503,
       statusText: "Offline",
