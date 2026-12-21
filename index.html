@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- 版本：v2026-12-21-f（底稿：v2026-12-21-a）— 顯示可見版本號、資源加上 ?v=2026-12-21-f 防舊快取、同步初始文案 -->
+<!-- 版本：v2026-12-21-g（底稿：v2026-12-21-a）— 顯示可見版本號、資源加上 ?v=2026-12-21-g 防舊快取、同步初始文案 -->
 <!-- 變更摘要（無障礙、行動端 PWA 與文案同步）： -->
 <!-- 1. 移除 viewport 的 maximum-scale=1.0 與 user-scalable=no，恢復雙指縮放（方便細看音標與護眼閱讀）。 -->
 <!-- 2. 補齊 mobile-web-app-capable、apple-mobile-web-app-title、description 與 inline SVG favicon（沿用 manifest.json 內嵌圖示，不增加外部快取檔）。 -->
@@ -18,15 +18,15 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
  <title>BNO 4年英語 B2 通關</title>
  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='110' fill='%231e3a8a'/%3E%3Ctext x='50%25' y='46%25' font-size='180' text-anchor='middle' dominant-baseline='middle' fill='%23ffffff' font-family='sans-serif' font-weight='bold'%3EB2%3C/text%3E%3Ctext x='50%25' y='74%25' font-size='64' text-anchor='middle' dominant-baseline='middle' fill='%23fbbf24' font-family='sans-serif' font-weight='bold'%3EUK GESE 7%3C/text%3E%3C/svg%3E">
- <link rel="manifest" href="manifest.json?v=2026-12-21-f">
- <link rel="stylesheet" href="style.css?v=2026-12-21-f">
+ <link rel="manifest" href="manifest.json?v=2026-12-21-g">
+ <link rel="stylesheet" href="style.css?v=2026-12-21-g">
 </head>
 <body>
  <header class="app-header">
  <div class="header-top">
  <div>
  <h1><span aria-hidden="true">🇬🇧</span> BNO 4年英語 B2 通關</h1>
- <p class="subtitle">CEFR A1 → Trinity GESE Grade 7 <span id="app-version" class="version-tag">v2026-12-21-f</span></p>
+ <p class="subtitle">CEFR A1 → Trinity GESE Grade 7 <span id="app-version" class="version-tag">v2026-12-21-g</span></p>
  </div>
  <div class="header-actions">
  <div class="streak-badge" title="每日完成至少 15 分鐘即可延續火焰">
@@ -111,7 +111,37 @@
  <div id="phrases-container" class="stack-list"></div>
  </section>
 
- <!-- 分頁 3：粵語糾音室 & 前置鏡頭鏡子 -->
+ <!-- 分頁 3：英式自然拼讀 Phonics -->
+ <section id="tab-phonics" class="tab-panel" aria-labelledby="heading-phonics">
+ <div class="card phonics-hero-card">
+ <div class="card-header">
+ <div>
+ <h2 id="heading-phonics"><span aria-hidden="true">🔤</span> 英式自然拼讀 Phonics</h2>
+ <p class="helper-text">跟足英國 SATPIN 順序學拼讀：單字母 → CVC → 字母組合 → Magic E</p>
+ </div>
+ <span id="phonics-progress-pill" class="count-pill">已熟練 0 / 83</span>
+ </div>
+ <div class="phonics-controls-row">
+ <div class="speed-toggle" role="group" aria-label="自然拼讀發音速度">
+ <button type="button" class="speed-btn active" data-phonics-rate="0.75" aria-pressed="true"><span aria-hidden="true">🐢</span> 慢速 0.75x</button>
+ <button type="button" class="speed-btn" data-phonics-rate="1" aria-pressed="false"><span aria-hidden="true">🔊</span> 正常 1.0x</button>
+ </div>
+ <button type="button" id="btn-phonics-stop" class="btn-mini btn-stop-sm" title="立即停止語音"><span aria-hidden="true">⏹</span> 停聲</button>
+ </div>
+ <p class="phonics-offline-note"><span aria-hidden="true">ℹ️</span> 100% 離線英式發音（Web Speech en-GB）。單字母會播「示範字」或「字母名」，純子音請跟口型提示讀，切忌加「啊」尾音。</p>
+ </div>
+
+ <div class="filter-scroll" id="phonics-filters" role="group" aria-label="自然拼讀模組切換">
+ <button type="button" class="chip active" data-pcat="letters" aria-pressed="true">1. 單字母 (26)</button>
+ <button type="button" class="chip" data-pcat="cvc" aria-pressed="false">2. CVC 拼讀 (20)</button>
+ <button type="button" class="chip" data-pcat="digraphs" aria-pressed="false">3. 字母組合 (20)</button>
+ <button type="button" class="chip" data-pcat="magice" aria-pressed="false">4. Magic E (17)</button>
+ </div>
+
+ <div id="phonics-container"></div>
+ </section>
+
+ <!-- 分頁 4：粵語糾音室 & 前置鏡頭鏡子 -->
  <section id="tab-ipa" class="tab-panel" aria-labelledby="heading-ipa">
  <div class="card mirror-card">
  <div class="mirror-header">
@@ -138,7 +168,7 @@
  <div id="ipa-container" class="stack-list"></div>
  </section>
 
- <!-- 分頁 4：Gemini Live AI 語音教練指令 -->
+ <!-- 分頁 5：Gemini Live AI 語音教練指令 -->
  <section id="tab-ai" class="tab-panel" aria-labelledby="heading-ai">
  <div class="card sos-card">
  <h2 id="heading-ai"><span aria-hidden="true">🆘</span> 語音對話「防卡關」4 句求救口令</h2>
@@ -168,7 +198,7 @@
  </div>
  <textarea id="backup-textarea" class="backup-box" rows="6" aria-label="學習紀錄 JSON 內容" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="按「複製 JSON」會顯示紀錄，或在此貼上備份 JSON 後按「貼上還原」"></textarea>
  <button type="button" id="btn-reset-today" class="btn btn-outline" style="width:100%;margin-top:8px" title="清除今日任務勾選與加時紀錄（會先跳出確認視窗）">↺ 重設今日紀錄</button>
- <p class="version-footer">目前版本：<span id="backup-version">v2026-12-21-f</span></p>
+ <p class="version-footer">目前版本：<span id="backup-version">v2026-12-21-g</span></p>
  </div>
  </div>
 
@@ -180,6 +210,10 @@
  <button type="button" class="nav-btn" data-target="tab-phrases" aria-controls="tab-phrases">
  <span class="nav-icon" aria-hidden="true">🗣️</span>
  <span>生活句型</span>
+ </button>
+ <button type="button" class="nav-btn" data-target="tab-phonics" aria-controls="tab-phonics">
+ <span class="nav-icon" aria-hidden="true">🔤</span>
+ <span>自然拼讀</span>
  </button>
  <button type="button" class="nav-btn" data-target="tab-ipa" aria-controls="tab-ipa">
  <span class="nav-icon" aria-hidden="true">🎯</span>
@@ -193,6 +227,6 @@
 
  <div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
 
- <script src="app.js?v=2026-12-21-f" defer></script>
+ <script src="app.js?v=2026-12-21-g" defer></script>
 </body>
 </html>

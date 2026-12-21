@@ -1,10 +1,10 @@
-// 版本：v2026-12-21-f（底稿：v2026-12-21-e）
+// 版本：v2026-12-21-g（底稿：v2026-12-21-f）— 新增「英式自然拼讀 Phonics」模組（26 單字母 + 20 CVC + 20 字母組合 + 17 Magic E）
 // 新增修正：
 // 1. 畫面頂部與備份視窗顯示版本號（APP_VERSION），方便即時確認是否已載入最新版。
 // 2. Service Worker 改用 updateViaCache: 'none'＋主動 update()＋controllerchange 單次自動重整，避免發佈新版後仍卡舊快取。
 // 3. getWeeklyActiveDays() 改用 UTC 日曆加減避開英國日光節約時間（DST）邊界偏移，且未達保底時固定顯示本週 X/7 天。
 // 4. 動態同步 #btn-warmup-done 按鈕文字（未做 t1 顯示「記 t1 +10分」，已完成才顯示「+5分」），避免文案與實際計分不一致。
-const APP_VERSION = "v2026-12-21-f";
+const APP_VERSION = "v2026-12-21-g";
 // 變更摘要：
 // 1. 5分鐘熱身操新增「每分鐘關鍵單字慢速跟讀按鈕」（100% 離線 TTS 0.75x），隨倒數分鐘自動切換單字。
 // 2. 執行清單加上「直達對應分頁／外部練習網站」小按鈕，並將「✓ 完成 (+5分)」與 t1 任務連動以防重複計時。
@@ -79,7 +79,7 @@ const WARMUP_WORDS = [
 ];
 
 const TASK_ACTIONS = {
-  t1: { type: "tab", target: "tab-ipa", label: "前往糾音" },
+  t1: { type: "tabs", targets: [{ target: "tab-ipa", label: "前往糾音" }, { target: "tab-phonics", label: "自然拼讀" }] },
   t2: { type: "url", url: "https://www.duolingo.com/", label: "開啟 Duolingo" },
   t3: { type: "url", url: "https://listenaminute.com/", label: "開啟短文" },
   t4: { type: "url", url: "https://listenaminute.com/", label: "開啟逐字稿" },
@@ -460,7 +460,7 @@ Start now by greeting me slowly and asking one simple question about my day.`
 const STORAGE_KEY = "bno_b2_english_state_v1";
 const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-const STATE_KEYS = ["totalMins", "streak", "lastLitDate", "dailyLog", "phraseStars", "selectedSlots"];
+const STATE_KEYS = ["totalMins", "streak", "lastLitDate", "dailyLog", "phraseStars", "selectedSlots", "phonicsStars"];
 
 function isPlainObject(val) {
  return typeof val === "object" && val !== null && !Array.isArray(val);
@@ -473,7 +473,8 @@ function createDefaultState() {
  lastLitDate: "",
  dailyLog: {},
  phraseStars: {},
- selectedSlots: {}
+ selectedSlots: {},
+ phonicsStars: {}
  };
 }
 
@@ -559,6 +560,19 @@ function validateAndNormalizeState(parsed) {
  return { ok: false, error: `selectedSlots[${k}] 必須為字串` };
  }
  clean.selectedSlots[k] = v;
+ }
+ }
+
+ if (Object.prototype.hasOwnProperty.call(parsed, "phonicsStars")) {
+ if (!isPlainObject(parsed.phonicsStars)) {
+ return { ok: false, error: "phonicsStars 必須為物件" };
+ }
+ for (const [k, v] of Object.entries(parsed.phonicsStars)) {
+ if (UNSAFE_KEYS.has(k)) continue;
+ if (typeof v !== "number" || !Number.isInteger(v) || (v !== 0 && v !== 1)) {
+ return { ok: false, error: `phonicsStars[${k}] 必須為 0 或 1` };
+ }
+ clean.phonicsStars[k] = v;
  }
  }
 
@@ -750,12 +764,20 @@ if ("speechSynthesis" in window) {
 }
 
 let abTimer = null;
+let blendTimers = [];
+
+function clearBlendTimers() {
+ blendTimers.forEach(id => clearTimeout(id));
+ blendTimers = [];
+ document.querySelectorAll(".blending-active").forEach(el => el.classList.remove("blending-active"));
+}
 
 function clearABTimer() {
  if (abTimer !== null) {
  clearTimeout(abTimer);
  abTimer = null;
  }
+ clearBlendTimers();
 }
 
 function stopSpeech() {
@@ -830,6 +852,9 @@ function renderChecklist() {
  ${(() => {
    const act = TASK_ACTIONS[task.id];
    if (!act) return "";
+   if (act.type === "tabs" && Array.isArray(act.targets)) {
+     return `<div class="task-quick-actions">${act.targets.map(item => `<button type="button" class="btn-mini" data-go-tab="${item.target}">${item.label} →</button>`).join("")}</div>`;
+   }
    if (act.type === "tab") {
      return `<div style="margin-top:8px"><button type="button" class="btn-mini" data-go-tab="${act.target}">${act.label} →</button></div>`;
    }
@@ -1383,6 +1408,488 @@ function renderAI() {
  });
 }
 
+
+// ==========================================
+// 4B. 英式自然拼讀 Phonics 模組（v2026-12-21-g）
+// 依據英國 Letters & Sounds / SATPIN 順序設計，全數離線 en-GB 發音
+// ==========================================
+
+const PHONICS_LETTER_SETS = [
+ { id: "set1", title: "第 1 組：s a t p i n", sub: "學完即刻可以拼 sat, pin, tap, nap" },
+ { id: "set2", title: "第 2 組：c k e h r m d", sub: "補齊短 e 音同常用子音" },
+ { id: "set3", title: "第 3 組：g o u l f b", sub: "補齊短 o、u，解鎖大部分 CVC 字" },
+ { id: "set4", title: "第 4 組：j z w v", sub: "注意 /v/ 上門牙咬下唇震喉" },
+ { id: "set5", title: "第 5 組：q x y", sub: "q 多數拍住 u 讀 /kw/；x 多數喺字尾讀 /ks/" }
+];
+
+const PHONICS_LETTERS = [
+ { ch: "s", set: "set1", vowel: false, ipa: "/s/", word: "sun", wordIpa: "/sʌn/", zh: "太陽", tip: "純音拉長「嘶——」，舌尖近牙背送氣，唔好加「啊」尾音。" },
+ { ch: "a", set: "set1", vowel: true,  ipa: "/æ/", word: "apple", wordIpa: "/ˈæp.əl/", zh: "蘋果", tip: "短母音：下巴張開兩隻手指闊，短促有力，唔好讀成粵語「呀」或「誒」。" },
+ { ch: "t", set: "set1", vowel: false, ipa: "/t/", word: "tap", wordIpa: "/tæp/", zh: "水龍頭", tip: "純清爆破音：舌尖輕點上牙齦後彈氣，只送氣唔出聲。" },
+ { ch: "p", set: "set1", vowel: false, ipa: "/p/", word: "pan", wordIpa: "/pæn/", zh: "平底鍋", tip: "雙唇抿埋再爆氣，純氣音，避免讀成「帕/pah」。" },
+ { ch: "i", set: "set1", vowel: true,  ipa: "/ɪ/", word: "ink", wordIpa: "/ɪŋk/", zh: "墨水", tip: "短促放鬆嘅「伊」，嘴角唔使拉太闊（短過 sheep 嘅 /iː/）。" },
+ { ch: "n", set: "set1", vowel: false, ipa: "/n/", word: "net", wordIpa: "/net/", zh: "網", tip: "舌尖頂住上牙齦，由鼻腔發出輕輕嘅「唔——」（切忌同 l 混淆）。" },
+ { ch: "c", set: "set2", vowel: false, ipa: "/k/", word: "cat", wordIpa: "/kæt/", zh: "貓", tip: "硬 c（喺 a/o/u 前）：喉嚨後部輕爆氣 /k/，唔加尾音。" },
+ { ch: "k", set: "set2", vowel: false, ipa: "/k/", word: "kid", wordIpa: "/kɪd/", zh: "小孩", tip: "同硬 c 發完全一樣嘅純 /k/ 音（常見喺 i/e 前）。" },
+ { ch: "e", set: "set2", vowel: true,  ipa: "/e/", word: "egg", wordIpa: "/eɡ/", zh: "蛋", tip: "下巴開度約一指闊，比 /æ/ 細好多，讀短促乾淨嘅 /e/。" },
+ { ch: "h", set: "set2", vowel: false, ipa: "/h/", word: "hat", wordIpa: "/hæt/", zh: "帽", tip: "純哈氣「呵——」，完全唔震聲帶。" },
+ { ch: "r", set: "set2", vowel: false, ipa: "/r/", word: "red", wordIpa: "/red/", zh: "紅色", tip: "嘴唇微圓嘟起，舌尖向上捲起但唔碰上顎（英式字尾通常唔捲舌）。" },
+ { ch: "m", set: "set2", vowel: false, ipa: "/m/", word: "map", wordIpa: "/mæp/", zh: "地圖", tip: "雙唇緊閉，鼻腔哼出長音「唔——」。" },
+ { ch: "d", set: "set2", vowel: false, ipa: "/d/", word: "dog", wordIpa: "/dɒɡ/", zh: "狗", tip: "舌尖點上牙齦震聲帶彈開，記得要輕短，唔好拖長「達」。" },
+ { ch: "g", set: "set3", vowel: false, ipa: "/ɡ/", word: "goat", wordIpa: "/ɡəʊt/", zh: "山羊", tip: "硬 g：舌根頂軟顎輕震聲帶彈開，留意唔好吞咗字尾嘅 /ɡ/。" },
+ { ch: "o", set: "set3", vowel: true,  ipa: "/ɒ/", word: "orange", wordIpa: "/ˈɒr.ɪndʒ/", zh: "橙", tip: "正宗英式短 /ɒ/：嘴唇圓細、短促開口（同美式拉長唔同）。" },
+ { ch: "u", set: "set3", vowel: true,  ipa: "/ʌ/", word: "cup", wordIpa: "/kʌp/", zh: "杯", tip: "放鬆下巴短促「呃」，唔好嘟嘴（英國南部標準口音）。" },
+ { ch: "l", set: "set3", vowel: false, ipa: "/l/", word: "leg", wordIpa: "/leɡ/", zh: "腳", tip: "舌尖頂實上牙齦送聲；喺字尾（milk/school）舌根要稍微向後沉。" },
+ { ch: "f", set: "set3", vowel: false, ipa: "/f/", word: "fish", wordIpa: "/fɪʃ/", zh: "魚", tip: "上門牙輕放喺下唇邊，純送氣拉長「夫——」。" },
+ { ch: "b", set: "set3", vowel: false, ipa: "/b/", word: "bus", wordIpa: "/bʌs/", zh: "巴士", tip: "雙唇合埋輕震聲帶彈開，短促乾淨，切忌讀「巴」。" },
+ { ch: "j", set: "set4", vowel: false, ipa: "/dʒ/", word: "jam", wordIpa: "/dʒæm/", zh: "果醬", tip: "嘴唇微突，舌尖頂牙齦後方再爆開同時震喉。" },
+ { ch: "z", set: "set4", vowel: false, ipa: "/z/", word: "zip", wordIpa: "/zɪp/", zh: "拉鍊", tip: "口型同 /s/ 一樣，但要震動聲帶（好似蜜蜂「嗡嗡」聲）。" },
+ { ch: "w", set: "set4", vowel: false, ipa: "/w/", word: "web", wordIpa: "/web/", zh: "網", tip: "雙唇嘟成細圓圈再迅速滑開，唔好讀成咬唇嘅 /v/。" },
+ { ch: "v", set: "set4", vowel: false, ipa: "/v/", word: "van", wordIpa: "/væn/", zh: "貨車", tip: "上門牙輕觸下唇同時震喉，千祈唔好讀成 /w/。" },
+ { ch: "q", set: "set5", vowel: false, ipa: "/kw/", word: "queen", wordIpa: "/kwiːn/", zh: "女王", tip: "英文入面 q 幾乎一定拍住 u 出現（qu），合讀 /k/+/w/。" },
+ { ch: "x", set: "set5", vowel: false, ipa: "/ks/", word: "box", wordIpa: "/bɒks/", zh: "盒", tip: "通常放字尾，連續發出 /k/ 同 /s/（兩音連貫「克絲」）。" },
+ { ch: "y", set: "set5", vowel: false, ipa: "/j/", word: "yes", wordIpa: "/jes/", zh: "是", tip: "放字首時讀半母音 /j/（由輕「伊」滑去後面母音）。" }
+];
+
+const PHONICS_CVC_GROUPS = [
+ { id: "a", label: "短 a /æ/ — 下巴張開約兩指闊" },
+ { id: "e", label: "短 e /e/ — 下巴微開約一指闊" },
+ { id: "i", label: "短 i /ɪ/ — 短促放鬆嘅「伊」" },
+ { id: "o", label: "短 o /ɒ/ — 英式圓唇短音" },
+ { id: "u", label: "短 u /ʌ/ — 放鬆短促「呃」" }
+];
+
+const PHONICS_CVC = [
+ { word: "cat", vowel: "a", ipa: "/kæt/", zh: "貓", tiles: [["c","/k/",0],["a","/æ/",1],["t","/t/",0]] },
+ { word: "sat", vowel: "a", ipa: "/sæt/", zh: "坐下", tiles: [["s","/s/",0],["a","/æ/",1],["t","/t/",0]] },
+ { word: "pan", vowel: "a", ipa: "/pæn/", zh: "平底鍋", tiles: [["p","/p/",0],["a","/æ/",1],["n","/n/",0]] },
+ { word: "map", vowel: "a", ipa: "/mæp/", zh: "地圖", tiles: [["m","/m/",0],["a","/æ/",1],["p","/p/",0]] },
+ { word: "bed", vowel: "e", ipa: "/bed/", zh: "床", tiles: [["b","/b/",0],["e","/e/",1],["d","/d/",0]] },
+ { word: "pen", vowel: "e", ipa: "/pen/", zh: "筆", tiles: [["p","/p/",0],["e","/e/",1],["n","/n/",0]] },
+ { word: "ten", vowel: "e", ipa: "/ten/", zh: "十", tiles: [["t","/t/",0],["e","/e/",1],["n","/n/",0]] },
+ { word: "leg", vowel: "e", ipa: "/leɡ/", zh: "腳", tiles: [["l","/l/",0],["e","/e/",1],["g","/ɡ/",0]] },
+ { word: "pin", vowel: "i", ipa: "/pɪn/", zh: "針/扣針", tiles: [["p","/p/",0],["i","/ɪ/",1],["n","/n/",0]] },
+ { word: "sit", vowel: "i", ipa: "/sɪt/", zh: "坐", tiles: [["s","/s/",0],["i","/ɪ/",1],["t","/t/",0]] },
+ { word: "pig", vowel: "i", ipa: "/pɪɡ/", zh: "豬", tiles: [["p","/p/",0],["i","/ɪ/",1],["g","/ɡ/",0]] },
+ { word: "lid", vowel: "i", ipa: "/lɪd/", zh: "蓋子", tiles: [["l","/l/",0],["i","/ɪ/",1],["d","/d/",0]] },
+ { word: "dog", vowel: "o", ipa: "/dɒɡ/", zh: "狗", tiles: [["d","/d/",0],["o","/ɒ/",1],["g","/ɡ/",0]] },
+ { word: "hot", vowel: "o", ipa: "/hɒt/", zh: "熱", tiles: [["h","/h/",0],["o","/ɒ/",1],["t","/t/",0]] },
+ { word: "pot", vowel: "o", ipa: "/pɒt/", zh: "鍋/壺", tiles: [["p","/p/",0],["o","/ɒ/",1],["t","/t/",0]] },
+ { word: "mop", vowel: "o", ipa: "/mɒp/", zh: "地拖", tiles: [["m","/m/",0],["o","/ɒ/",1],["p","/p/",0]] },
+ { word: "cup", vowel: "u", ipa: "/kʌp/", zh: "杯", tiles: [["c","/k/",0],["u","/ʌ/",1],["p","/p/",0]] },
+ { word: "sun", vowel: "u", ipa: "/sʌn/", zh: "太陽", tiles: [["s","/s/",0],["u","/ʌ/",1],["n","/n/",0]] },
+ { word: "bus", vowel: "u", ipa: "/bʌs/", zh: "巴士", tiles: [["b","/b/",0],["u","/ʌ/",1],["s","/s/",0]] },
+ { word: "hut", vowel: "u", ipa: "/hʌt/", zh: "小屋", tiles: [["h","/h/",0],["u","/ʌ/",1],["t","/t/",0]] }
+];
+
+const PHONICS_DIGRAPHS = [
+ { id: "sh", type: "子音組合", pattern: "sh", ipa: "/ʃ/", tip: "似叫人靜啲「噓——」，雙唇微微嘟出送氣，唔出聲。", words: [{ w: "ship", p: "/ʃɪp/", z: "船" }, { w: "fish", p: "/fɪʃ/", z: "魚" }, { w: "shop", p: "/ʃɒp/", z: "商店" }] },
+ { id: "ch", type: "子音組合", pattern: "ch", ipa: "/tʃ/", tip: "先頂住再爆氣「次——」，無震喉，短促有力。", words: [{ w: "chip", p: "/tʃɪp/", z: "薯條" }, { w: "chat", p: "/tʃæt/", z: "傾偈" }, { w: "much", p: "/mʌtʃ/", z: "好多" }] },
+ { id: "th1", type: "子音組合", pattern: "th (清)", ipa: "/θ/", tip: "上下門牙輕輕夾住舌尖吹氣（無震喉），切忌讀成 /f/ 或 /s/。", words: [{ w: "three", p: "/θriː/", z: "三" }, { w: "bath", p: "/bɑːθ/", z: "洗澡" }, { w: "thank", p: "/θæŋk/", z: "謝謝" }] },
+ { id: "th2", type: "子音組合", pattern: "th (濁)", ipa: "/ð/", tip: "同一個夾舌尖動作，但要震動聲帶，切忌讀成 /d/。", words: [{ w: "this", p: "/ðɪs/", z: "這個" }, { w: "that", p: "/ðæt/", z: "那個" }, { w: "with", p: "/wɪð/", z: "同…一齊" }] },
+ { id: "ng", type: "子音組合", pattern: "ng", ipa: "/ŋ/", tip: "舌根向後頂住發鼻音（似粵語「鷹」尾音），字尾唔好亂加 /ɡ/。", words: [{ w: "ring", p: "/rɪŋ/", z: "戒指/響" }, { w: "song", p: "/sɒŋ/", z: "歌" }, { w: "long", p: "/lɒŋ/", z: "長" }] },
+ { id: "ck", type: "子音組合", pattern: "ck", ipa: "/k/", tip: "常出現喺短母音之後，兩個字母合讀一個 /k/，唔讀兩次。", words: [{ w: "duck", p: "/dʌk/", z: "鴨" }, { w: "clock", p: "/klɒk/", z: "鐘" }, { w: "back", p: "/bæk/", z: "背部/返回" }] },
+ { id: "ph", type: "子音組合", pattern: "ph", ipa: "/f/", tip: "合讀同 /f/ 一樣（上門牙輕放喺下唇吹氣）。", words: [{ w: "phone", p: "/fəʊn/", z: "電話" }, { w: "photo", p: "/ˈfəʊ.təʊ/", z: "相片" }, { w: "dolphin", p: "/ˈdɒl.fɪn/", z: "海豚" }] },
+ { id: "wh", type: "子音組合", pattern: "wh", ipa: "/w/", tip: "現代英式英語一般只讀 /w/（h 唔發音），嘟圓嘴唇滑開。", words: [{ w: "when", p: "/wen/", z: "何時" }, { w: "what", p: "/wɒt/", z: "甚麼" }, { w: "wheel", p: "/wiːl/", z: "車輪" }] },
+ { id: "ee", type: "母音組合", pattern: "ee", ipa: "/iː/", tip: "長「衣——」，嘴角向兩旁微笑拉長（明顯長過短 i）。", words: [{ w: "sheep", p: "/ʃiːp/", z: "羊" }, { w: "green", p: "/ɡriːn/", z: "綠色" }, { w: "see", p: "/siː/", z: "看見" }] },
+ { id: "ea", type: "母音組合", pattern: "ea", ipa: "/iː/", tip: "大部分情況讀長 /iː/（亦有個案讀短 /e/，如 bread、head）。", words: [{ w: "tea", p: "/tiː/", z: "茶" }, { w: "read", p: "/riːd/", z: "閱讀" }, { w: "meat", p: "/miːt/", z: "肉" }] },
+ { id: "ai", type: "母音組合", pattern: "ai", ipa: "/eɪ/", tip: "多數出現喺字中間，由 /e/ 順滑去 /ɪ/。", words: [{ w: "rain", p: "/reɪn/", z: "下雨" }, { w: "train", p: "/treɪn/", z: "火車" }, { w: "wait", p: "/weɪt/", z: "等待" }] },
+ { id: "ay", type: "母音組合", pattern: "ay", ipa: "/eɪ/", tip: "同 ai 讀一樣 /eɪ/，但通常擺喺字尾。", words: [{ w: "day", p: "/deɪ/", z: "日子" }, { w: "play", p: "/pleɪ/", z: "玩" }, { w: "pay", p: "/peɪ/", z: "付款" }] },
+ { id: "oa", type: "母音組合", pattern: "oa", ipa: "/əʊ/", tip: "英式雙母音滑音：由中央弱音 /ə/ 滑去圓唇 /ʊ/。", words: [{ w: "boat", p: "/bəʊt/", z: "船" }, { w: "coat", p: "/kəʊt/", z: "外套" }, { w: "road", p: "/rəʊd/", z: "馬路" }] },
+ { id: "oo1", type: "母音組合", pattern: "oo (長)", ipa: "/uː/", tip: "長「烏——」，嘴唇收圓嘟前拉長。", words: [{ w: "food", p: "/fuːd/", z: "食物" }, { w: "moon", p: "/muːn/", z: "月亮" }, { w: "school", p: "/skuːl/", z: "學校" }] },
+ { id: "oo2", type: "母音組合", pattern: "oo (短)", ipa: "/ʊ/", tip: "短促放鬆嘅「嗚」，常見喺 k/d 前面，唔好拉太長。", words: [{ w: "book", p: "/bʊk/", z: "書" }, { w: "look", p: "/lʊk/", z: "看" }, { w: "good", p: "/ɡʊd/", z: "好" }] },
+ { id: "ar", type: "英式不捲舌", pattern: "ar", ipa: "/ɑː/", tip: "英式唔捲舌！喉嚨打開讀長「呀——」，舌頭唔使向上捲。", words: [{ w: "car", p: "/kɑː/", z: "汽車" }, { w: "park", p: "/pɑːk/", z: "公園" }, { w: "farm", p: "/fɑːm/", z: "農場" }] },
+ { id: "or", type: "英式不捲舌", pattern: "or", ipa: "/ɔː/", tip: "英式唔捲舌！圓唇拉長讀「奧——」，好似粵語長音「哦」。", words: [{ w: "fork", p: "/fɔːk/", z: "叉" }, { w: "morning", p: "/ˈmɔː.nɪŋ/", z: "早上" }, { w: "short", p: "/ʃɔːt/", z: "短/矮" }] },
+ { id: "er", type: "英式不捲舌", pattern: "er / ir / ur", ipa: "/ɜː/", tip: "三組喺英式都讀同一個長央母音 /ɜː/（放鬆唔捲舌），唔好讀成「啊」。", words: [{ w: "her", p: "/hɜː/", z: "她" }, { w: "bird", p: "/bɜːd/", z: "雀仔" }, { w: "turn", p: "/tɜːn/", z: "轉彎" }] },
+ { id: "oi", type: "雙母音", pattern: "oi / oy", ipa: "/ɔɪ/", tip: "由圓唇 /ɔː/ 順滑去 /ɪ/（oi 多喺字中，oy 多喺字尾）。", words: [{ w: "coin", p: "/kɔɪn/", z: "硬幣" }, { w: "oil", p: "/ɔɪl/", z: "油" }, { w: "boy", p: "/bɔɪ/", z: "男仔" }] },
+ { id: "ou", type: "雙母音", pattern: "ou / ow", ipa: "/aʊ/", tip: "嘴先張大發 /a/ 再迅速收圓滑去 /ʊ/（好似驚訝「哎喲」）。", words: [{ w: "house", p: "/haʊs/", z: "屋" }, { w: "mouth", p: "/maʊθ/", z: "嘴" }, { w: "cow", p: "/kaʊ/", z: "牛" }] }
+];
+
+const PHONICS_MAGIC_E = [
+ { id: "cap", pat: "a_e", ipa: "/eɪ/", pre: "c", v: "a", post: "p", sIpa: "/kæp/", sZh: "鴨舌帽", mIpa: "/keɪp/", mZh: "披肩/斗篷", tip: "字尾加唔發音嘅 e，短 a /æ/ 即刻變成長音 /eɪ/（字母 A 名）" },
+ { id: "tap", pat: "a_e", ipa: "/eɪ/", pre: "t", v: "a", post: "p", sIpa: "/tæp/", sZh: "水龍頭", mIpa: "/teɪp/", mZh: "膠紙/錄音帶", tip: "tap 短促開口；tape 滑成「ei」" },
+ { id: "mad", pat: "a_e", ipa: "/eɪ/", pre: "m", v: "a", post: "d", sIpa: "/mæd/", sZh: "生氣/瘋狂", mIpa: "/meɪd/", mZh: "製造(過去式)", tip: "留意字尾 /d/ 兩字都要輕彈出嚟" },
+ { id: "plan", pat: "a_e", ipa: "/eɪ/", pre: "pl", v: "a", post: "n", sIpa: "/plæn/", sZh: "計劃", mIpa: "/pleɪn/", mZh: "飛機", tip: "多加一粒 e，即刻由 plan 變 plane" },
+ { id: "pet", pat: "e_e", ipa: "/iː/", pre: "p", v: "e", post: "t", sIpa: "/pet/", sZh: "寵物", mIpa: "/piːt/", mZh: "人名 Pete", tip: "e_e 喺日常字較少見（其他例子：these, theme, complete）" },
+ { id: "them", pat: "e_e", ipa: "/iː/", pre: "th", v: "e", post: "m", sIpa: "/ðem/", sZh: "他們", mIpa: "/ðiːz/", mZh: "這些 (these)", tip: "右邊用高頻字 these（/ðiːz/）示範 e_e 讀長 /iː/", magicWordOverride: "these" },
+ { id: "kit", pat: "i_e", ipa: "/aɪ/", pre: "k", v: "i", post: "t", sIpa: "/kɪt/", sZh: "工具包", mIpa: "/kaɪt/", mZh: "風箏", tip: "短 i /ɪ/ 變成長雙母音 /aɪ/（字母 I 名）" },
+ { id: "bit", pat: "i_e", ipa: "/aɪ/", pre: "b", v: "i", post: "t", sIpa: "/bɪt/", sZh: "一點點", mIpa: "/baɪt/", mZh: "咬", tip: "bit 短促；bite 由 /a/ 滑去 /ɪ/" },
+ { id: "pin", pat: "i_e", ipa: "/aɪ/", pre: "p", v: "i", post: "n", sIpa: "/pɪn/", sZh: "針", mIpa: "/paɪn/", mZh: "松樹", tip: "pin 鬆口短音；pine 飽滿滑音" },
+ { id: "rid", pat: "i_e", ipa: "/aɪ/", pre: "r", v: "i", post: "d", sIpa: "/rɪd/", sZh: "擺脫", mIpa: "/raɪd/", mZh: "乘搭/踩單車", tip: "記得字尾要送出濁 /d/" },
+ { id: "hop", pat: "o_e", ipa: "/əʊ/", pre: "h", v: "o", post: "p", sIpa: "/hɒp/", sZh: "單腳跳", mIpa: "/həʊp/", mZh: "希望", tip: "英式 o_e 讀滑音 /əʊ/（由央音 /ə/ 滑去圓唇 /ʊ/）" },
+ { id: "not", pat: "o_e", ipa: "/əʊ/", pre: "n", v: "o", post: "t", sIpa: "/nɒt/", sZh: "不是", mIpa: "/nəʊt/", mZh: "筆記/紙幣", tip: "not 英式短圓 /ɒ/；note 英式 /əʊ/" },
+ { id: "cod", pat: "o_e", ipa: "/əʊ/", pre: "c", v: "o", post: "d", sIpa: "/kɒd/", sZh: "鱈魚", mIpa: "/kəʊd/", mZh: "密碼/代碼", tip: "英國炸魚薯條常見 cod；加 e 變 code" },
+ { id: "rob", pat: "o_e", ipa: "/əʊ/", pre: "r", v: "o", post: "b", sIpa: "/rɒb/", sZh: "搶劫", mIpa: "/rəʊb/", mZh: "長袍/浴袍", tip: "注意兩個字嘅 r 都要嘟唇、字尾 b 輕震喉" },
+ { id: "cub", pat: "u_e", ipa: "/juː/", pre: "c", v: "u", post: "b", sIpa: "/kʌb/", sZh: "幼獸", mIpa: "/kjuːb/", mZh: "立方體", tip: "u_e 好多時讀 /juː/（前面帶個輕「y」音）" },
+ { id: "cut", pat: "u_e", ipa: "/juː/", pre: "c", v: "u", post: "t", sIpa: "/kʌt/", sZh: "切/剪", mIpa: "/kjuːt/", mZh: "可愛", tip: "cut 短 /ʌ/；cute 滑去 /juː/" },
+ { id: "tub", pat: "u_e", ipa: "/juː/", pre: "t", v: "u", post: "b", sIpa: "/tʌb/", sZh: "澡盆/桶", mIpa: "/tjuːb/", mZh: "地鐵/管", tip: "英式 London Underground 叫 the Tube，常讀 /tjuːb/ 或 /tʃuːb/" }
+];
+
+const PHONICS_TOTAL_ITEMS = PHONICS_LETTERS.length + PHONICS_CVC.length + PHONICS_DIGRAPHS.length + PHONICS_MAGIC_E.length;
+
+let activePhonicsTab = "letters";
+let selectedPhonicsLetter = "s";
+let phonicsRate = 0.75;
+
+function getPhonicsStarKey(prefix, id) {
+ return `${prefix}_${id}`;
+}
+
+function isPhonicsMastered(key) {
+ return Boolean(state.phonicsStars && state.phonicsStars[key] === 1);
+}
+
+function countPhonicsMastered() {
+ if (!state.phonicsStars) return 0;
+ let count = 0;
+ PHONICS_LETTERS.forEach(item => { if (isPhonicsMastered(getPhonicsStarKey("L", item.ch))) count++; });
+ PHONICS_CVC.forEach(item => { if (isPhonicsMastered(getPhonicsStarKey("C", item.word))) count++; });
+ PHONICS_DIGRAPHS.forEach(item => { if (isPhonicsMastered(getPhonicsStarKey("D", item.id))) count++; });
+ PHONICS_MAGIC_E.forEach(item => { if (isPhonicsMastered(getPhonicsStarKey("M", item.id))) count++; });
+ return count;
+}
+
+function updatePhonicsProgressPill() {
+ const pill = document.getElementById("phonics-progress-pill");
+ if (pill) pill.textContent = `已熟練 ${countPhonicsMastered()} / ${PHONICS_TOTAL_ITEMS}`;
+}
+
+function togglePhonicsMastered(key) {
+ if (!state.phonicsStars || typeof state.phonicsStars !== "object") state.phonicsStars = {};
+ const next = isPhonicsMastered(key) ? 0 : 1;
+ if (next === 1) {
+ state.phonicsStars[key] = 1;
+ } else {
+ delete state.phonicsStars[key];
+ }
+ const saved = saveState();
+ updatePhonicsProgressPill();
+ renderPhonics();
+ if (!saved) {
+ showToast("⚠️ 瀏覽器儲存失敗，請先複製 JSON 備份", 4000);
+ } else {
+ showToast(next === 1 ? "✓ 已標記熟練！" : "已重設為練習中", 1400);
+ }
+}
+
+function renderPhonics() {
+ const container = document.getElementById("phonics-container");
+ if (!container) return;
+ updatePhonicsProgressPill();
+
+ if (activePhonicsTab === "letters") {
+ renderPhonicsLetters(container);
+ } else if (activePhonicsTab === "cvc") {
+ renderPhonicsCVC(container);
+ } else if (activePhonicsTab === "digraphs") {
+ renderPhonicsDigraphs(container);
+ } else if (activePhonicsTab === "magice") {
+ renderPhonicsMagicE(container);
+ }
+}
+
+function renderPhonicsLetters(container) {
+ const current = PHONICS_LETTERS.find(x => x.ch === selectedPhonicsLetter) || PHONICS_LETTERS[0];
+ const curKey = getPhonicsStarKey("L", current.ch);
+ const curMastered = isPhonicsMastered(curKey);
+ const upper = current.ch.toUpperCase();
+
+ const detailHtml = `
+ <div class="card letter-detail-card">
+ <div class="letter-detail-top">
+ <div class="letter-hero-wrap">
+ <div class="letter-hero-badge ${current.vowel ? "is-vowel" : ""}">${current.ch} ${upper}</div>
+ <div>
+ <div class="letter-hero-ipa">${current.ipa} <span style="font-size:0.86rem;font-weight:600;color:var(--muted)">(${current.vowel ? "短母音" : "子音"})</span></div>
+ <div class="letter-hero-tag">示範字：<strong>${current.word}</strong> ${current.wordIpa} · ${current.zh}</div>
+ </div>
+ </div>
+ <button type="button" class="master-btn ${curMastered ? "active" : ""}" data-p-star="${curKey}" aria-pressed="${curMastered ? "true" : "false"}">${curMastered ? "✓ 已熟練" : "☆ 標記熟練"}</button>
+ </div>
+ <div class="ipa-tip">👄 ${current.tip}</div>
+ <div class="letter-actions">
+ <button type="button" class="btn-mini" data-p-speak="${current.word}"><span aria-hidden="true">🔊</span> 讀示範字 (${current.word})</button>
+ <button type="button" class="btn-mini" data-p-speak="${upper}" data-p-rate-override="0.82"><span aria-hidden="true">🔤</span> 讀字母名 (${upper})</button>
+ </div>
+ </div>
+ `;
+
+ const setsHtml = PHONICS_LETTER_SETS.map(set => {
+ const items = PHONICS_LETTERS.filter(l => l.set === set.id);
+ return `
+ <div class="card phonics-set-card">
+ <div class="phonics-set-title">
+ <span>${set.title}</span>
+ <span class="phonics-set-sub">${set.sub}</span>
+ </div>
+ <div class="letter-grid" role="group" aria-label="${set.title}">
+ ${items.map(item => {
+ const k = getPhonicsStarKey("L", item.ch);
+ const m = isPhonicsMastered(k);
+ const sel = item.ch === current.ch;
+ return `<button type="button" class="letter-tile ${item.vowel ? "is-vowel" : ""} ${m ? "mastered" : ""} ${sel ? "selected" : ""}" data-p-letter="${item.ch}" aria-pressed="${sel ? "true" : "false"}" aria-label="字母 ${item.ch} ${item.ipa} 示範字 ${item.word}${m ? " 已熟練" : ""}">
+ <span>${item.ch}</span>
+ <span class="tile-ipa">${item.ipa}</span>
+ </button>`;
+ }).join("")}
+ </div>
+ </div>`;
+ }).join("");
+
+ container.innerHTML = detailHtml + setsHtml;
+
+ container.querySelectorAll("[data-p-letter]").forEach(btn => {
+ btn.addEventListener("click", () => {
+ selectedPhonicsLetter = btn.dataset.pLetter;
+ const info = PHONICS_LETTERS.find(x => x.ch === selectedPhonicsLetter);
+ renderPhonicsLetters(container);
+ if (info) speakUK(info.word, phonicsRate);
+ });
+ });
+
+ bindPhonicsCommonHandlers(container);
+}
+
+function renderPhonicsCVC(container) {
+ const intro = `<div class="card" style="padding:12px 14px;margin-bottom:10px">
+ <p class="helper-text" style="margin:0"><span aria-hidden="true">💡</span> <strong>拼讀法：</strong>撳「逐粒跟讀」會按節奏高亮 3 個字母，再播慢速英式整字發音；黃色格子係短母音。嘗試自己先出聲將三粒純音連埋一齊！</p>
+ </div>`;
+
+ const groupsHtml = PHONICS_CVC_GROUPS.map(grp => {
+ const words = PHONICS_CVC.filter(w => w.vowel === grp.id);
+ return `<div class="vowel-group-banner">${grp.label}</div>
+ <div class="stack-list">${words.map(item => {
+ const k = getPhonicsStarKey("C", item.word);
+ const m = isPhonicsMastered(k);
+ return `
+ <div class="card" data-cvc-card="${item.word}">
+ <div class="cvc-card-top">
+ <div class="cvc-meta">${item.ipa} · ${item.zh}</div>
+ <button type="button" class="master-btn ${m ? "active" : ""}" data-p-star="${k}" aria-pressed="${m ? "true" : "false"}">${m ? "✓ 已熟練" : "☆ 標記熟練"}</button>
+ </div>
+ <div class="cvc-blender">
+ ${item.tiles.map((t, idx) => `
+ <div class="cvc-tile ${t[2] ? "is-vowel" : ""}" data-cvc-tile="${item.word}-${idx}">
+ <span class="cvc-tile-char">${t[0]}</span>
+ <span class="cvc-tile-ipa">${t[1]}</span>
+ </div>
+ ${idx < 2 ? '<span class="cvc-arrow" aria-hidden="true">+</span>' : ''}
+ `).join("")}
+ <span class="cvc-arrow" aria-hidden="true">→</span>
+ <div class="cvc-result" data-cvc-result="${item.word}">${item.word}</div>
+ </div>
+ <div class="cvc-actions">
+ <button type="button" class="btn-mini" data-cvc-blend="${item.word}"><span aria-hidden="true">🐢</span> 逐粒跟讀</button>
+ <button type="button" class="btn-mini" data-p-speak="${item.word}"><span aria-hidden="true">🔊</span> 整字 (${item.word})</button>
+ </div>
+ </div>`;
+ }).join("")}</div>`;
+ }).join("");
+
+ container.innerHTML = intro + groupsHtml;
+
+ container.querySelectorAll("[data-cvc-blend]").forEach(btn => {
+ btn.addEventListener("click", () => {
+ const word = btn.dataset.cvcBlend;
+ stopSpeech();
+ const pTab = document.getElementById("tab-phonics");
+ if (!pTab || !pTab.classList.contains("active") || document.hidden) return;
+ [0, 1, 2].forEach(idx => {
+ const t = setTimeout(() => {
+ if (!pTab.classList.contains("active") || document.hidden) return;
+ document.querySelectorAll(".blending-active").forEach(el => el.classList.remove("blending-active"));
+ const tileEl = container.querySelector(`[data-cvc-tile="${word}-${idx}"]`);
+ if (tileEl) tileEl.classList.add("blending-active");
+ }, idx * 420);
+ blendTimers.push(t);
+ });
+ const finalT = setTimeout(() => {
+ if (!pTab.classList.contains("active") || document.hidden) return;
+ document.querySelectorAll(".blending-active").forEach(el => el.classList.remove("blending-active"));
+ const resEl = container.querySelector(`[data-cvc-result="${word}"]`);
+ if (resEl) resEl.classList.add("blending-active");
+ speakUK(word, Math.min(phonicsRate, 0.72));
+ const clearT = setTimeout(() => {
+ if (resEl) resEl.classList.remove("blending-active");
+ }, 1100);
+ blendTimers.push(clearT);
+ }, 1320);
+ blendTimers.push(finalT);
+ });
+ });
+
+ bindPhonicsCommonHandlers(container);
+}
+
+function renderPhonicsDigraphs(container) {
+ const cardsHtml = PHONICS_DIGRAPHS.map(item => {
+ const k = getPhonicsStarKey("D", item.id);
+ const m = isPhonicsMastered(k);
+ return `
+ <div class="card">
+ <div class="digraph-head">
+ <div class="digraph-badge-wrap">
+ <span class="digraph-pattern">${item.pattern}</span>
+ <span class="digraph-ipa">${item.ipa}</span>
+ <span class="digraph-type">${item.type}</span>
+ </div>
+ <button type="button" class="master-btn ${m ? "active" : ""}" data-p-star="${k}" aria-pressed="${m ? "true" : "false"}">${m ? "✓ 已熟練" : "☆ 標記熟練"}</button>
+ </div>
+ <div class="ipa-tip">👄 ${item.tip}</div>
+ <div class="word-pairs">
+ ${item.words.map(w => `
+ <button type="button" class="word-btn" data-p-speak="${w.w}">
+ <span class="word-main"><span aria-hidden="true">🔊</span> ${w.w}</span>
+ <span class="word-sub">${w.p} · ${w.z}</span>
+ </button>`).join("")}
+ </div>
+ </div>`;
+ }).join("");
+
+ container.innerHTML = `<div class="stack-list">${cardsHtml}</div>`;
+ bindPhonicsCommonHandlers(container);
+}
+
+function renderPhonicsMagicE(container) {
+ const intro = `<div class="card" style="padding:12px 14px;margin-bottom:10px">
+ <p class="helper-text" style="margin:0"><span aria-hidden="true">✨</span> <strong>Magic E 魔法規律：</strong>字尾加粒唔發音嘅 <strong>e</strong>（深藍色），佢會令前面嘅短母音（黃色）讀成長音／字母原本嘅名！</p>
+ </div>`;
+
+ const cardsHtml = PHONICS_MAGIC_E.map(item => {
+ const k = getPhonicsStarKey("M", item.id);
+ const m = isPhonicsMastered(k);
+ const shortWord = `${item.pre}${item.v}${item.post}`;
+ const magicWord = item.magicWordOverride || `${item.pre}${item.v}${item.post}e`;
+ const magicDisplay = item.magicWordOverride
+ ? `${item.pre}<span class="magice-hl">${item.v}</span>s<span class="magice-e">e</span>`
+ : `${item.pre}<span class="magice-hl">${item.v}</span>${item.post}<span class="magice-e">e</span>`;
+
+ return `
+ <div class="card">
+ <div class="digraph-head">
+ <div class="digraph-badge-wrap">
+ <span class="digraph-pattern">${item.pat}</span>
+ <span class="digraph-ipa">${item.ipa}</span>
+ </div>
+ <div style="display:flex;gap:6px;flex-wrap:wrap">
+ <button type="button" class="btn-mini" data-magice-ab="${shortWord}|${magicWord}|${item.id}"><span aria-hidden="true">⇄</span> 對比慢讀</button>
+ <button type="button" class="master-btn ${m ? "active" : ""}" data-p-star="${k}" aria-pressed="${m ? "true" : "false"}">${m ? "✓" : "☆"}</button>
+ </div>
+ </div>
+ <div class="magice-pair">
+ <button type="button" class="magice-word-btn" data-p-speak="${shortWord}" data-magice-box="${item.id}-a">
+ <span class="magice-word-main"><span aria-hidden="true">🔊</span> ${item.pre}<span class="magice-hl">${item.v}</span>${item.post}</span>
+ <span class="magice-word-sub">${item.sIpa} · ${item.sZh}</span>
+ </button>
+ <div class="magice-arrow-col" aria-hidden="true">→</div>
+ <button type="button" class="magice-word-btn is-magic" data-p-speak="${magicWord}" data-magice-box="${item.id}-b">
+ <span class="magice-word-main"><span aria-hidden="true">🔊</span> ${magicDisplay}</span>
+ <span class="magice-word-sub">${item.mIpa} · ${item.mZh}</span>
+ </button>
+ </div>
+ <div class="ipa-tip">👄 ${item.tip}</div>
+ </div>`;
+ }).join("");
+
+ container.innerHTML = intro + `<div class="stack-list">${cardsHtml}</div>`;
+
+ container.querySelectorAll("[data-magice-ab]").forEach(btn => {
+ btn.addEventListener("click", () => {
+ const [w1, w2, id] = btn.dataset.magiceAb.split("|");
+ if (!w1) return;
+ stopSpeech();
+ const boxA = container.querySelector(`[data-magice-box="${id}-a"]`);
+ const boxB = container.querySelector(`[data-magice-box="${id}-b"]`);
+ if (boxA) boxA.classList.add("blending-active");
+ speakUK(w1, phonicsRate);
+ if (!w2) return;
+ abTimer = setTimeout(() => {
+ abTimer = null;
+ const pTab = document.getElementById("tab-phonics");
+ if (!pTab || !pTab.classList.contains("active") || document.hidden) {
+ if (boxA) boxA.classList.remove("blending-active");
+ return;
+ }
+ if (boxA) boxA.classList.remove("blending-active");
+ if (boxB) boxB.classList.add("blending-active");
+ speakUK(w2, phonicsRate);
+ const clearT = setTimeout(() => {
+ if (boxB) boxB.classList.remove("blending-active");
+ }, 1050);
+ blendTimers.push(clearT);
+ }, 950);
+ });
+ });
+
+ bindPhonicsCommonHandlers(container);
+}
+
+function bindPhonicsCommonHandlers(container) {
+ container.querySelectorAll("[data-p-speak]").forEach(btn => {
+ btn.addEventListener("click", () => {
+ const rate = btn.dataset.pRateOverride ? Number(btn.dataset.pRateOverride) : phonicsRate;
+ speakUK(btn.dataset.pSpeak, rate);
+ });
+ });
+
+ container.querySelectorAll("[data-p-star]").forEach(btn => {
+ btn.addEventListener("click", () => {
+ togglePhonicsMastered(btn.dataset.pStar);
+ });
+ });
+}
+
+const phonicsFiltersEl = document.getElementById("phonics-filters");
+if (phonicsFiltersEl) {
+ phonicsFiltersEl.addEventListener("click", e => {
+ const chip = e.target.closest(".chip");
+ if (!chip) return;
+ stopSpeech();
+ phonicsFiltersEl.querySelectorAll(".chip").forEach(c => {
+ c.classList.remove("active");
+ c.setAttribute("aria-pressed", "false");
+ });
+ chip.classList.add("active");
+ chip.setAttribute("aria-pressed", "true");
+ activePhonicsTab = chip.dataset.pcat;
+ renderPhonics();
+ });
+}
+
+document.querySelectorAll("[data-phonics-rate]").forEach(btn => {
+ btn.addEventListener("click", () => {
+ stopSpeech();
+ phonicsRate = Number(btn.dataset.phonicsRate) || 0.75;
+ document.querySelectorAll("[data-phonics-rate]").forEach(b => {
+ const isAct = b === btn;
+ b.classList.toggle("active", isAct);
+ b.setAttribute("aria-pressed", isAct ? "true" : "false");
+ });
+ showToast(phonicsRate < 1 ? "已切換為慢速 0.75x 英式發音" : "已切換為正常 1.0x 英式發音", 1400);
+ });
+});
+
+const phonicsStopBtn = document.getElementById("btn-phonics-stop");
+if (phonicsStopBtn) {
+ phonicsStopBtn.addEventListener("click", () => {
+ stopSpeech();
+ showToast("已停止發音", 1000);
+ });
+}
+
+function syncPhonicsFilterCounts() {
+ const map = {
+ letters: `1. 單字母 (${PHONICS_LETTERS.length})`,
+ cvc: `2. CVC 拼讀 (${PHONICS_CVC.length})`,
+ digraphs: `3. 字母組合 (${PHONICS_DIGRAPHS.length})`,
+ magice: `4. Magic E (${PHONICS_MAGIC_E.length})`
+ };
+ Object.entries(map).forEach(([key, label]) => {
+ const el = document.querySelector(`#phonics-filters [data-pcat="${key}"]`);
+ if (el) el.textContent = label;
+ });
+}
+
 // ==========================================
 // 5. 底部導航切換與初始化
 // ==========================================
@@ -1425,7 +1932,9 @@ if (backupVersionEl) backupVersionEl.textContent = APP_VERSION;
 updateStreakAndHeader();
 renderChecklist();
 updateTimerUI();
+syncPhonicsFilterCounts();
 renderPhrases();
+renderPhonics();
 renderIPA();
 renderAI();
 if (storageReadFailed && storageReadErrorMsg) {
@@ -1507,6 +2016,7 @@ document.getElementById("btn-import-json").addEventListener("click", () => {
  updateStreakAndHeader();
  renderChecklist();
  renderPhrases();
+ renderPhonics();
  showToast("✅ 學習紀錄已還原！");
  backupModal.classList.add("hidden");
 });
