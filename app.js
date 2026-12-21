@@ -1401,6 +1401,6 @@ document.getElementById("btn-reset-today").addEventListener("click", () => {
 
 if ("serviceWorker" in navigator) {
  window.addEventListener("load", () => {
- navigator.serviceWorker.register("./sw.js").catch(() => {});
+ navigator.serviceWorker.register("./sw-v2026-12-21-b.js").catch(() => {});
  });
 }
