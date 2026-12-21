@@ -1,4 +1,10 @@
-// 版本：v2026-12-21-e（底稿：app-v2026-12-21-d.js）
+// 版本：v2026-12-21-f（底稿：v2026-12-21-e）
+// 新增修正：
+// 1. 畫面頂部與備份視窗顯示版本號（APP_VERSION），方便即時確認是否已載入最新版。
+// 2. Service Worker 改用 updateViaCache: 'none'＋主動 update()＋controllerchange 單次自動重整，避免發佈新版後仍卡舊快取。
+// 3. getWeeklyActiveDays() 改用 UTC 日曆加減避開英國日光節約時間（DST）邊界偏移，且未達保底時固定顯示本週 X/7 天。
+// 4. 動態同步 #btn-warmup-done 按鈕文字（未做 t1 顯示「記 t1 +10分」，已完成才顯示「+5分」），避免文案與實際計分不一致。
+const APP_VERSION = "v2026-12-21-f";
 // 變更摘要：
 // 1. 5分鐘熱身操新增「每分鐘關鍵單字慢速跟讀按鈕」（100% 離線 TTS 0.75x），隨倒數分鐘自動切換單字。
 // 2. 執行清單加上「直達對應分頁／外部練習網站」小按鈕，並將「✓ 完成 (+5分)」與 t1 任務連動以防重複計時。
@@ -570,10 +576,11 @@ function getYesterdayStr() {
 
 function getWeeklyActiveDays() {
   if (!isPlainObject(state.dailyLog)) return 0;
+  const [y, m, d] = getTodayStr().split("-").map(Number);
   let count = 0;
-  const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" });
   for (let i = 0; i < 7; i++) {
-    const key = fmt.format(new Date(Date.now() - i * 86400000));
+    const dt = new Date(Date.UTC(y, m - 1, d - i));
+    const key = dt.toISOString().slice(0, 10);
     if (getRecordMins(state.dailyLog[key]) >= 15) count++;
   }
   return count;
@@ -711,9 +718,7 @@ function updateStreakAndHeader() {
  statusPill.classList.add("lit");
  } else {
  const weeklyDays = getWeeklyActiveDays();
- statusPill.textContent = weeklyDays > 0
-   ? `距保底還差 ${15 - todayMins} 分鐘｜本週 ${weeklyDays}/7 天`
-   : `距保底還差 ${15 - todayMins} 分鐘`;
+ statusPill.textContent = `距保底還差 ${15 - todayMins} 分鐘｜本週 ${weeklyDays}/7 天`;
  statusPill.classList.remove("lit");
  }
 
@@ -849,6 +854,18 @@ function renderChecklist() {
    e.stopPropagation();
  });
  });
+
+ // 動態同步熱身完成按鈕文案（未完成 t1 時會自動勾選 t1 +10分）
+ const warmupDoneBtn = document.getElementById("btn-warmup-done");
+ if (warmupDoneBtn) {
+   if (!rec.tasks.includes("t1")) {
+     warmupDoneBtn.textContent = "✓ 完成 (記 t1 +10分)";
+     warmupDoneBtn.title = "自動勾選今日 t1 任務（+10 分鐘，防重複計時）";
+   } else {
+     warmupDoneBtn.textContent = "✓ 完成 (+5分)";
+     warmupDoneBtn.title = "t1 已完成，改為額外記錄 5 分鐘鏡前熱身（可用 -5分 撤銷）";
+   }
+ }
 
  // 動態同步「-5分 撤銷」按鈕，避免手滑多按 bonusMins 無法退回
  const bonusBtn = document.getElementById("btn-bonus-mins");
@@ -1400,6 +1417,11 @@ window.addEventListener("pagehide", () => {
  stopCameraMirror();
 });
 
+const appVersionEl = document.getElementById("app-version");
+if (appVersionEl) appVersionEl.textContent = APP_VERSION;
+const backupVersionEl = document.getElementById("backup-version");
+if (backupVersionEl) backupVersionEl.textContent = APP_VERSION;
+
 updateStreakAndHeader();
 renderChecklist();
 updateTimerUI();
@@ -1537,7 +1559,19 @@ document.getElementById("btn-reset-today").addEventListener("click", () => {
 });
 
 if ("serviceWorker" in navigator) {
+ let swRefreshing = false;
+ const hadController = Boolean(navigator.serviceWorker.controller);
+ navigator.serviceWorker.addEventListener("controllerchange", () => {
+  if (!hadController || swRefreshing) return;
+  swRefreshing = true;
+  window.location.reload();
+ });
  window.addEventListener("load", () => {
- navigator.serviceWorker.register("./sw-v2026-12-21-b.js").catch(() => {});
+  navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
+   .then((reg) => {
+    if (reg.waiting) reg.waiting.postMessage({ type: "SKIP_WAITING" });
+    reg.update().catch(() => {});
+   })
+   .catch(() => {});
  });
 }

@@ -1,4 +1,4 @@
-/* style-v2026-12-21-a.css
+/* style.css (v2026-12-21-f) — 新增版本號標籤樣式與窄螢幕 status-pill 換行保護
  * 改善重點：
  * 1. 手機單手觸控區（#16）：常用按鈕 min-height 40–44px、icon-btn 44×44px、touch-action: manipulation
  * 2. 細螢幕防爆版（#17）：flex-wrap / min-width: 0、timer-controls 窄螢幕重排、toast 補 safe-area-inset-bottom 與 max-width、modal 可捲動
@@ -226,8 +226,31 @@ input {
  border-radius: 999px;
  font-size: 0.78rem;
  font-weight: 600;
+ line-height: 1.3;
+ max-width: 100%;
+ overflow-wrap: break-word;
+}
+
+.version-tag {
+ display: inline-block;
+ margin-left: 6px;
+ padding: 1px 7px;
+ border-radius: 999px;
+ background: rgba(15, 23, 42, 0.28);
+ border: 1px solid rgba(255, 255, 255, 0.28);
+ color: #ffffff;
+ font-size: 0.72rem;
+ font-weight: 600;
+ letter-spacing: 0.2px;
+ vertical-align: middle;
  white-space: nowrap;
- flex-shrink: 0;
+}
+
+.version-footer {
+ margin-top: 12px;
+ text-align: center;
+ font-size: 0.78rem;
+ color: var(--muted);
 }
 
 .status-pill.lit {
