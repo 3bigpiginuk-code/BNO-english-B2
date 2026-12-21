@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- 版本：v2026-12-21-j（底稿：v2026-12-21-h＋app_4-v2.js v2026-12-21-i）— 接駁 26 粒英式純音 MP3（a.mp3–z.mp3）、同步 ?v=2026-12-21-j、更新自然拼讀離線提示 -->
+<!-- 版本：v2026-12-21-k（底稿：v2026-12-21-j）— 補回 app.js 缺失之 runTTSAsync() 修復全站 TTS 發音、同步 ?v=2026-12-21-k 防舊快取 -->
 <html lang="zh-Hant">
 <head>
  <meta charset="UTF-8">
@@ -12,15 +12,15 @@
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
  <title>BNO 4年英語 B2 通關</title>
  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='110' fill='%231e3a8a'/%3E%3Ctext x='50%25' y='46%25' font-size='180' text-anchor='middle' dominant-baseline='middle' fill='%23ffffff' font-family='sans-serif' font-weight='bold'%3EB2%3C/text%3E%3Ctext x='50%25' y='74%25' font-size='64' text-anchor='middle' dominant-baseline='middle' fill='%23fbbf24' font-family='sans-serif' font-weight='bold'%3EUK GESE 7%3C/text%3E%3C/svg%3E">
- <link rel="manifest" href="manifest.json?v=2026-12-21-j">
- <link rel="stylesheet" href="style.css?v=2026-12-21-j">
+ <link rel="manifest" href="manifest.json?v=2026-12-21-k">
+ <link rel="stylesheet" href="style.css?v=2026-12-21-k">
 </head>
 <body>
  <header class="app-header">
  <div class="header-top">
  <div>
  <h1><span aria-hidden="true">🇬🇧</span> BNO 4年英語 B2 通關</h1>
- <p class="subtitle">CEFR A1 → Trinity GESE Grade 7 <span id="app-version" class="version-tag">v2026-12-21-j</span></p>
+ <p class="subtitle">CEFR A1 → Trinity GESE Grade 7 <span id="app-version" class="version-tag">v2026-12-21-k</span></p>
  </div>
  <div class="header-actions">
  <div class="streak-badge" title="每日完成至少 15 分鐘即可延續火焰">
@@ -186,7 +186,7 @@
  </div>
  <textarea id="backup-textarea" class="backup-box" rows="6" aria-label="學習紀錄 JSON 內容" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="按「複製 JSON」會顯示紀錄，或在此貼上備份 JSON 後按「貼上還原」"></textarea>
  <button type="button" id="btn-reset-today" class="btn btn-outline" style="width:100%;margin-top:8px" title="清除今日任務勾選與加時紀錄（會先跳出確認視窗）">↺ 重設今日紀錄</button>
- <p class="version-footer">目前版本：<span id="backup-version">v2026-12-21-j</span></p>
+ <p class="version-footer">目前版本：<span id="backup-version">v2026-12-21-k</span></p>
  </div>
  </div>
 
@@ -215,6 +215,6 @@
 
  <div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
 
- <script src="app.js?v=2026-12-21-j" defer></script>
+ <script src="app.js?v=2026-12-21-k" defer></script>
 </body>
 </html>

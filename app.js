@@ -1,12 +1,12 @@
-// 版本：v2026-12-21-j（底稿：v2026-12-21-i）— 直接接駁 26 粒純音 MP3（a.mp3–z.mp3）、支援 0.75x/1.0x 調速＋離線 Blob 快取與即時 UI 同步
+// 版本：v2026-12-21-k（底稿：v2026-12-21-j）— 補回 runTTSAsync() 修復全站英式 TTS 發音、speakUK()/speakPhoneme() 補 .catch() 防靜音吞錯、依句長動態放寬逾時上限
 // 新增修正：
 // 1. 移除 CVC「逐粒跟讀」原本只有 Web Audio 滴／嘟提示音（playTilePulse）的寫法，改為事件驅動序列逐格發音 → 整字跟讀，不會疊聲或截斷。
 // 2. 新增靜態英式母語音檔支援（./audio/phonics/manifest.json 單次探測，避免未上傳音檔時出現大量 404 延遲），上傳 MP3 後自動優先播放真母語音檔，未上傳則平滑退回 en-GB TTS。
 // 3. 強化 en-GB TTS 穩定度：每次播放動態重整 getVoices()、不區分大小寫比對 en-GB / en_GB、保留 activeUtterance 防 Chrome GC 吞音、修復 paused 狀態與安全逾時機制，並於自然拼讀頁提供精簡語音狀態列與聲線切換。
 // 4. 單字母分頁新增「🔊 讀純音」按鈕；CVC 每個字母格與結果字皆可直接點擊／鍵盤 Enter 單獨重聽；IPA 及 Magic E 的 A/B 對比改為等第一字讀完再播第二字。
 // 5. 保留 v2026-12-21-h 所有既有修正：版本號顯示、SW updateViaCache:'none'、UTC getWeeklyActiveDays()、#btn-warmup-done 動態文字、copyTextFallback() 及完整 JSON 結構驗證。
-const APP_VERSION = "v2026-12-21-j";
-const APP_CACHE_VER = "2026-12-21-j";
+const APP_VERSION = "v2026-12-21-k";
+const APP_CACHE_VER = "2026-12-21-k";
 // v2026-12-21-j 補充修正：
 // A. 單字母音檔預設直接對應 ./audio/phonics/a.mp3–z.mp3（可於 manifest.json 以 letterPrefix / wordPrefix 覆寫）。
 // B. MP3 播放支援 0.75x / 1.0x playbackRate（保留原音高 preservesPitch），並以 fetch + Blob URL 記憶體快取避開手機離線 Range 阻礙。
@@ -1119,6 +1119,79 @@ function playAudioUrlAsync(url, sessionId, maxMs = 6000, rate = 1.0) {
  }));
 }
 
+function runTTSAsync(text, rate = 1.0, sessionId = speechSessionId, maxMs = 5000) {
+ return new Promise(resolve => {
+  const cleanText = String(text || "").trim();
+  if (!cleanText || sessionId !== speechSessionId) {
+   resolve(false);
+   return;
+  }
+  if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+   showToast("此瀏覽器不支援語音朗讀，請使用 Chrome 或 Safari");
+   resolve(false);
+   return;
+  }
+
+  const synth = window.speechSynthesis;
+  const safeRate = (typeof rate === "number" && Number.isFinite(rate))
+   ? Math.min(2.0, Math.max(0.5, rate))
+   : 1.0;
+
+  // 依句長動態放寬逾時上限，避免生活句型／SOS 長句被 5 秒提早截斷
+  const effectiveMaxMs = Math.max(maxMs, Math.ceil((cleanText.length * 130 + 2500) / safeRate));
+
+  const utter = new SpeechSynthesisUtterance(cleanText);
+  const ukVoice = pickBestUKVoice();
+  utter.lang = (ukVoice && ukVoice.lang) ? ukVoice.lang : "en-GB";
+  if (ukVoice) utter.voice = ukVoice;
+  utter.rate = safeRate;
+  utter.pitch = 1.0;
+
+  let settled = false;
+  let safetyTimer = null;
+
+  const finish = ok => {
+   if (settled) return;
+   settled = true;
+   if (safetyTimer !== null) clearTimeout(safetyTimer);
+   utter.onend = null;
+   utter.onerror = null;
+   if (activeUtterance === utter) activeUtterance = null;
+   resolve(Boolean(ok) && sessionId === speechSessionId);
+  };
+
+  utter.onend = () => finish(true);
+  utter.onerror = evt => {
+   const code = evt && evt.error;
+   if (code && code !== "canceled" && code !== "interrupted") {
+    console.warn("TTS error:", code);
+   }
+   finish(false);
+  };
+
+  // 保留參照，防 Chrome GC 中途吞音
+  activeUtterance = utter;
+
+  safetyTimer = setTimeout(() => {
+   if (activeUtterance === utter && (synth.speaking || synth.pending)) {
+    try { synth.cancel(); } catch {}
+   }
+   finish(false);
+  }, effectiveMaxMs);
+
+  try {
+   // 同步觸發 speak()，保留 iOS Safari 點擊發音權限
+   if (synth.paused) {
+    try { synth.resume(); } catch {}
+   }
+   synth.speak(utter);
+  } catch (err) {
+   console.warn("speechSynthesis.speak failed:", err);
+   finish(false);
+  }
+ });
+}
+
 async function speakUKAsync(text, rate = 1.0, options = {}) {
  const {
  audioUrl = "",
@@ -1168,7 +1241,9 @@ async function speakUKAsync(text, rate = 1.0, options = {}) {
 }
 
 function speakUK(text, rate = 1.0, audioUrl = "") {
- speakUKAsync(text, rate, { audioUrl, keepBlend: false });
+ speakUKAsync(text, rate, { audioUrl, keepBlend: false }).catch(err => {
+  console.warn("speakUK failed:", err);
+ });
 }
 
 function speakPhonemeAsync(ch, options = {}) {
@@ -1196,7 +1271,9 @@ function speakPhonemeAsync(ch, options = {}) {
 }
 
 function speakPhoneme(ch) {
- speakPhonemeAsync(ch, { keepBlend: false });
+ speakPhonemeAsync(ch, { keepBlend: false }).catch(err => {
+  console.warn("speakPhoneme failed:", err);
+ });
 }
 
 function showToast(msg, duration = 2200) {

@@ -1,15 +1,15 @@
-// 版本：v2026-12-21-j（底稿：v2026-12-21-h）— 升級快取至 v2026-12-21-j、支援 audio/phonics/manifest.json 與 a.mp3–z.mp3 離線快取、Cache-First 與 206 Range 播放
+// 版本：v2026-12-21-k（底稿：v2026-12-21-j）— 升級快取至 v2026-12-21-k，強制更新含 runTTSAsync() 修復之 app.js
 const CACHE_PREFIX = "bno-b2-cache-";
-const CACHE_NAME = "bno-b2-cache-v2026-12-21-j";
+const CACHE_NAME = "bno-b2-cache-v2026-12-21-k";
 const NETWORK_TIMEOUT_MS = 2500;
 const PHONICS_MANIFEST_URL = "./audio/phonics/manifest.json";
 
 const CORE_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=2026-12-21-j",
-  "./app.js?v=2026-12-21-j",
-  "./manifest.json?v=2026-12-21-j"
+  "./style.css?v=2026-12-21-k",
+  "./app.js?v=2026-12-21-k",
+  "./manifest.json?v=2026-12-21-k"
 ];
 
 function isExpectedContentType(pathOrKey, res) {
@@ -67,7 +67,7 @@ async function precacheOne(cache, url) {
 async function precacheOptionalPhonics(cache) {
   // Best-effort：未上傳音檔時唔會導致 SW install 失敗；已上傳則離線即時播得到
   try {
-    const res = await fetch(`${PHONICS_MANIFEST_URL}?v=2026-12-21-j`, { cache: "no-cache" });
+    const res = await fetch(`${PHONICS_MANIFEST_URL}?v=2026-12-21-k`, { cache: "no-cache" });
     if (!isUsableResponse(PHONICS_MANIFEST_URL, res)) return;
     const data = await res.clone().json();
     await putCleanResponse(cache, PHONICS_MANIFEST_URL, res.clone());
