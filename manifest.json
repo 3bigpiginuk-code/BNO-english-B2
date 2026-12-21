@@ -1,10 +1,10 @@
 {
-  "id": "./index-v2026-12-21-b.html",
+  "id": "./index.html",
   "name": "BNO 4年英語 B2 通關",
   "short_name": "B2英語通關",
   "description": "從零基礎到 Trinity GESE Grade 7 的每日打卡、英式句型與粵語糾音學習 App",
   "lang": "zh-Hant",
-  "start_url": "./index-v2026-12-21-b.html",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f1f5f9",

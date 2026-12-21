@@ -1,4 +1,8 @@
-// 版本：v2026-12-21-c（底稿：app-v2026-12-21-b.js / v2026-12-21-b）
+// 版本：v2026-12-21-e（底稿：app-v2026-12-21-d.js）
+// 變更摘要：
+// 1. 5分鐘熱身操新增「每分鐘關鍵單字慢速跟讀按鈕」（100% 離線 TTS 0.75x），隨倒數分鐘自動切換單字。
+// 2. 執行清單加上「直達對應分頁／外部練習網站」小按鈕，並將「✓ 完成 (+5分)」與 t1 任務連動以防重複計時。
+// 3. 防手滑撤銷 bonusMins（今日有加時即動態顯示「-5分 撤銷」按鈕），並於狀態列補充「本週已完成天數」減少漏日歸零挫敗。
 // 變更摘要（模式 B・單項 P1 #5）：
 // 1. P1 #5a：copyTextFallback() 補齊 Clipboard API reject／throw 捕捉與離線 execCommand("copy") 退路（含 readonly 防彈鍵盤、setSelectionRange 相容 iOS、try/finally 移除節點），兩者皆失敗時改示失敗警告而非假成功，並依情境（句型／AI 指令／備份 JSON）顯示準確提示。
 // 2. P1 #5b：新增 abTimer／clearABTimer()／stopSpeech()；data-ab 延遲播第二字前先取消舊排程並檢查分頁與前景狀態，任何新發音、切換篩選／底欄分頁、切背景或離開頁面（pagehide）均會即時停聲並取消未執行的 A/B setTimeout。
@@ -59,6 +63,23 @@ const WARMUP_STEPS = [
  "第 4 分鐘：舌尖頂上牙齦練暗 L（milk, school），懸空微捲舌練 /r/（right vs light）",
  "第 5 分鐘：手背放嘴前感受字尾氣流，清晰送出 -t/-d/-k/-g 與複數 -s（books, bags）"
 ];
+
+const WARMUP_WORDS = [
+  ["water", "about", "go", "cold"],
+  ["three", "this", "very", "zoo"],
+  ["sheep", "ship", "bad", "bed"],
+  ["milk", "school", "right", "light"],
+  ["good", "work", "books", "bags"]
+];
+
+const TASK_ACTIONS = {
+  t1: { type: "tab", target: "tab-ipa", label: "前往糾音" },
+  t2: { type: "url", url: "https://www.duolingo.com/", label: "開啟 Duolingo" },
+  t3: { type: "url", url: "https://listenaminute.com/", label: "開啟短文" },
+  t4: { type: "url", url: "https://listenaminute.com/", label: "開啟逐字稿" },
+  t5: { type: "tab", target: "tab-phrases", label: "生活句型" },
+  t6: { type: "tab", target: "tab-ai", label: "AI 教練" }
+};
 
 const PHRASES = [
  {
@@ -547,6 +568,17 @@ function getYesterdayStr() {
  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(d);
 }
 
+function getWeeklyActiveDays() {
+  if (!isPlainObject(state.dailyLog)) return 0;
+  let count = 0;
+  const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" });
+  for (let i = 0; i < 7; i++) {
+    const key = fmt.format(new Date(Date.now() - i * 86400000));
+    if (getRecordMins(state.dailyLog[key]) >= 15) count++;
+  }
+  return count;
+}
+
 let storageReadFailed = false;
 let storageReadErrorMsg = "";
 
@@ -678,7 +710,10 @@ function updateStreakAndHeader() {
  statusPill.textContent = "🔥 已達保底 15 分鐘！";
  statusPill.classList.add("lit");
  } else {
- statusPill.textContent = `距保底還差 ${15 - todayMins} 分鐘`;
+ const weeklyDays = getWeeklyActiveDays();
+ statusPill.textContent = weeklyDays > 0
+   ? `距保底還差 ${15 - todayMins} 分鐘｜本週 ${weeklyDays}/7 天`
+   : `距保底還差 ${15 - todayMins} 分鐘`;
  statusPill.classList.remove("lit");
  }
 
@@ -787,10 +822,76 @@ function renderChecklist() {
  </div>
  <div class="task-title">${task.title}</div>
  <div class="task-desc">${task.desc}</div>
+ ${(() => {
+   const act = TASK_ACTIONS[task.id];
+   if (!act) return "";
+   if (act.type === "tab") {
+     return `<div style="margin-top:8px"><button type="button" class="btn-mini" data-go-tab="${act.target}">${act.label} →</button></div>`;
+   }
+   return `<div style="margin-top:8px"><a class="btn-mini" href="${act.url}" target="_blank" rel="noopener noreferrer" style="text-decoration:none" data-ext-link="1">${act.label} ↗</a></div>`;
+ })()}
  </div>
  </div>
  `;
  }).join("");
+
+ container.querySelectorAll("[data-go-tab]").forEach(btn => {
+ btn.addEventListener("click", e => {
+   e.stopPropagation();
+   const targetTab = btn.dataset.goTab;
+   const navBtn = document.querySelector(`.nav-btn[data-target="${targetTab}"]`);
+   if (navBtn) navBtn.click();
+ });
+ });
+
+ container.querySelectorAll("[data-ext-link]").forEach(link => {
+ link.addEventListener("click", e => {
+   e.stopPropagation();
+ });
+ });
+
+ // 動態同步「-5分 撤銷」按鈕，避免手滑多按 bonusMins 無法退回
+ const bonusBtn = document.getElementById("btn-bonus-mins");
+ if (bonusBtn && bonusBtn.parentNode) {
+   let undoBtn = document.getElementById("btn-bonus-undo");
+   if (rec.bonusMins >= 5) {
+     if (!undoBtn) {
+       undoBtn = document.createElement("button");
+       undoBtn.type = "button";
+       undoBtn.id = "btn-bonus-undo";
+       undoBtn.className = "btn-mini";
+       undoBtn.title = "撤銷 5 分鐘手動加時紀錄";
+       undoBtn.textContent = "-5分";
+       undoBtn.addEventListener("click", () => {
+         syncDayRollover();
+         const liveRec = getTodayRecord();
+         const curBonus = liveRec.bonusMins || 0;
+         if (curBonus <= 0) return;
+         const delta = Math.min(5, curBonus);
+         const prevTodayMins = getRecordMins(liveRec);
+         const prevTotalMins = state.totalMins;
+         const prevStreak = state.streak;
+         const prevLastLitDate = state.lastLitDate;
+         liveRec.bonusMins = curBonus - delta;
+         state.totalMins = Math.max(0, state.totalMins - delta);
+         const rolledBack = rollbackTodayFlameIfNeeded(prevTodayMins, getRecordMins(liveRec));
+         if (!saveState()) {
+           liveRec.bonusMins = curBonus;
+           state.totalMins = prevTotalMins;
+           state.streak = prevStreak;
+           state.lastLitDate = prevLastLitDate;
+           return;
+         }
+         renderChecklist();
+         updateStreakAndHeader();
+         showToast(rolledBack ? `↺ 已撤銷 ${delta} 分鐘加時，火焰已同步回滾` : `↺ 已撤銷 ${delta} 分鐘手動加時`);
+       });
+       bonusBtn.parentNode.appendChild(undoBtn);
+     }
+   } else if (undoBtn) {
+     undoBtn.remove();
+   }
+ }
 
  container.querySelectorAll(".task-item").forEach(el => {
  el.addEventListener("click", () => {
@@ -859,7 +960,30 @@ function updateTimerUI() {
 
  const elapsed = WARMUP_TOTAL_SECONDS - timerSeconds;
  const stepIdx = Math.min(4, Math.floor(elapsed / 60));
- document.getElementById("warmup-step-text").textContent = WARMUP_STEPS[stepIdx];
+ const guideEl = document.getElementById("warmup-step-text");
+ guideEl.textContent = WARMUP_STEPS[stepIdx];
+
+ // 動態產生當前分鐘的 100% 離線慢速跟讀單字按鈕（0.75x）
+ let wordsBar = document.getElementById("warmup-words-bar");
+ if (!wordsBar) {
+   wordsBar = document.createElement("div");
+   wordsBar.id = "warmup-words-bar";
+   wordsBar.className = "sub-options";
+   wordsBar.style.marginBottom = "10px";
+   guideEl.insertAdjacentElement("afterend", wordsBar);
+ }
+ if (wordsBar.dataset.step !== String(stepIdx)) {
+   wordsBar.dataset.step = String(stepIdx);
+   const words = WARMUP_WORDS[stepIdx] || [];
+   wordsBar.innerHTML = words.map(w =>
+     `<button type="button" class="sub-pill" data-warmup-word="${w}">🔊 ${w}</button>`
+   ).join("");
+   wordsBar.querySelectorAll("[data-warmup-word]").forEach(btn => {
+     btn.addEventListener("click", () => {
+       speakUK(btn.dataset.warmupWord, 0.75);
+     });
+   });
+ }
 }
 
 function completeWarmupTimer() {
@@ -912,11 +1036,23 @@ document.getElementById("btn-timer-reset").addEventListener("click", () => {
 document.getElementById("btn-warmup-done").addEventListener("click", () => {
  syncDayRollover();
  const rec = getTodayRecord();
- rec.bonusMins = (rec.bonusMins || 0) + 5;
- state.totalMins += 5;
- const saved = saveState();
- updateStreakAndHeader();
- if (saved) showToast("🪞 5 分鐘鏡前熱身已記錄！+5 分鐘");
+ if (!rec.tasks.includes("t1")) {
+   const t1 = DAILY_TASKS.find(t => t.id === "t1");
+   const addMins = t1 ? t1.mins : 10;
+   rec.tasks.push("t1");
+   state.totalMins += addMins;
+   const saved = saveState();
+   renderChecklist();
+   updateStreakAndHeader();
+   if (saved) showToast(`🪞 熱身完成！已自動勾選 t1 任務 (+${addMins} 分鐘，防重複計時)`);
+ } else {
+   rec.bonusMins = (rec.bonusMins || 0) + 5;
+   state.totalMins += 5;
+   const saved = saveState();
+   renderChecklist();
+   updateStreakAndHeader();
+   if (saved) showToast("🪞 已額外記錄 5 分鐘鏡前熱身 (+5 分鐘，可用「-5分」撤銷)");
+ }
 });
 
 document.getElementById("btn-bonus-mins").addEventListener("click", () => {
@@ -925,8 +1061,9 @@ document.getElementById("btn-bonus-mins").addEventListener("click", () => {
  rec.bonusMins = (rec.bonusMins || 0) + 10;
  state.totalMins += 10;
  const saved = saveState();
+ renderChecklist();
  updateStreakAndHeader();
- if (saved) showToast("🌟 已記錄 10 分鐘額外聽說練習！");
+ if (saved) showToast("🌟 已記錄 10 分鐘額外聽說練習（可用「-5分」撤銷）");
 });
 
 let activePhraseCat = "all";
@@ -1401,6 +1538,6 @@ document.getElementById("btn-reset-today").addEventListener("click", () => {
 
 if ("serviceWorker" in navigator) {
  window.addEventListener("load", () => {
- navigator.serviceWorker.register("./sw-v2026-12-21-b.js").catch(() => {});
+ navigator.serviceWorker.register("./sw.js").catch(() => {});
  });
 }

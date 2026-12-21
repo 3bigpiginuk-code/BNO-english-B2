@@ -7,15 +7,15 @@
 // 5. fetch 僅攔截同源 HTTP/HTTPS 非 Range 的 GET 請求，略過 sw.js 本身；以 event.waitUntil 保護背景快取更新，防止 SW 提早休眠中斷寫入；離線且無快取時回傳 503 而非 undefined。
 
 const CACHE_PREFIX = "bno-b2-cache-";
-const CACHE_NAME = "bno-b2-cache-v2026-12-21-b";
+const CACHE_NAME = "bno-b2-cache-v2026-12-21-e";
 const NETWORK_TIMEOUT_MS = 2500;
 
 const CORE_ASSETS = [
   "./",
-  "./index-v2026-12-21-b.html",
-  "./style-v2026-12-21-a.css",
-  "./app-v2026-12-21-d.js",
-  "./manifest-v2026-12-21-a.json"
+  "./index.html",
+  "./style.css",
+  "./app.js",
+  "./manifest.json"
 ];
 
 function isExpectedContentType(pathOrKey, res) {
@@ -111,7 +111,7 @@ async function matchCached(req, isNavigate) {
  const ignoreSearch = await cache.match(req, { ignoreSearch: true });
  if (ignoreSearch) return ignoreSearch;
  if (isNavigate) {
- return (await cache.match("./index-v2026-12-21-b.html")) || (await cache.match("./")) || null;
+ return (await cache.match("./index.html")) || (await cache.match("./")) || null;
  }
  return null;
 }
@@ -122,9 +122,9 @@ async function persistResponse(req, url, isNavigate, resClone) {
  if (isNavigate) {
  const scopePath = new URL(self.registration.scope).pathname;
  const basePath = scopePath.endsWith("/") ? scopePath : `${scopePath}/`;
- if (url.pathname === basePath || url.pathname === `${basePath}index.html` || url.pathname === `${basePath}index-v2026-12-21-b.html`) {
+ if (url.pathname === basePath || url.pathname === `${basePath}index.html`) {
  const body = await resClone.arrayBuffer();
- await cache.put("./index-v2026-12-21-b.html", createCleanResponseFromBuffer(body.slice(0), resClone));
+ await cache.put("./index.html", createCleanResponseFromBuffer(body.slice(0), resClone));
  await cache.put("./", createCleanResponseFromBuffer(body, resClone));
  }
  return;
@@ -162,7 +162,7 @@ self.addEventListener("fetch", (event) => {
  if (url.pathname === self.location.pathname) return;
 
  const isNavigate = req.mode === "navigate" || req.destination === "document";
- const checkTarget = isNavigate ? "./index-v2026-12-21-b.html" : url.pathname;
+ const checkTarget = isNavigate ? "./index.html" : url.pathname;
  const fetchInit = {
  cache: "no-cache",
  credentials: "same-origin",
