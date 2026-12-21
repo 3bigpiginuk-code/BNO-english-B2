@@ -1,10 +1,17 @@
-// 版本：v2026-12-21-h（底稿：v2026-12-21-g）— 修復 CVC 逐粒跟讀發音（Web Audio 節奏提示 + 整字 en-GB TTS + 防撞車/停止清理）
+// 版本：v2026-12-21-j（底稿：v2026-12-21-i）— 直接接駁 26 粒純音 MP3（a.mp3–z.mp3）、支援 0.75x/1.0x 調速＋離線 Blob 快取與即時 UI 同步
 // 新增修正：
-// 1. 畫面頂部與備份視窗顯示版本號（APP_VERSION），方便即時確認是否已載入最新版。
-// 2. Service Worker 改用 updateViaCache: 'none'＋主動 update()＋controllerchange 單次自動重整，避免發佈新版後仍卡舊快取。
-// 3. getWeeklyActiveDays() 改用 UTC 日曆加減避開英國日光節約時間（DST）邊界偏移，且未達保底時固定顯示本週 X/7 天。
-// 4. 動態同步 #btn-warmup-done 按鈕文字（未做 t1 顯示「記 t1 +10分」，已完成才顯示「+5分」），避免文案與實際計分不一致。
-const APP_VERSION = "v2026-12-21-h";
+// 1. 移除 CVC「逐粒跟讀」原本只有 Web Audio 滴／嘟提示音（playTilePulse）的寫法，改為事件驅動序列逐格發音 → 整字跟讀，不會疊聲或截斷。
+// 2. 新增靜態英式母語音檔支援（./audio/phonics/manifest.json 單次探測，避免未上傳音檔時出現大量 404 延遲），上傳 MP3 後自動優先播放真母語音檔，未上傳則平滑退回 en-GB TTS。
+// 3. 強化 en-GB TTS 穩定度：每次播放動態重整 getVoices()、不區分大小寫比對 en-GB / en_GB、保留 activeUtterance 防 Chrome GC 吞音、修復 paused 狀態與安全逾時機制，並於自然拼讀頁提供精簡語音狀態列與聲線切換。
+// 4. 單字母分頁新增「🔊 讀純音」按鈕；CVC 每個字母格與結果字皆可直接點擊／鍵盤 Enter 單獨重聽；IPA 及 Magic E 的 A/B 對比改為等第一字讀完再播第二字。
+// 5. 保留 v2026-12-21-h 所有既有修正：版本號顯示、SW updateViaCache:'none'、UTC getWeeklyActiveDays()、#btn-warmup-done 動態文字、copyTextFallback() 及完整 JSON 結構驗證。
+const APP_VERSION = "v2026-12-21-j";
+const APP_CACHE_VER = "2026-12-21-j";
+// v2026-12-21-j 補充修正：
+// A. 單字母音檔預設直接對應 ./audio/phonics/a.mp3–z.mp3（可於 manifest.json 以 letterPrefix / wordPrefix 覆寫）。
+// B. MP3 播放支援 0.75x / 1.0x playbackRate（保留原音高 preservesPitch），並以 fetch + Blob URL 記憶體快取避開手機離線 Range 阻礙。
+// C. 離線狀態（navigator.onLine === false）唔再將有效 MP3 誤標為永久失敗；manifest.json 載入後即時刷新純音按鈕。
+// D. manifest.json 探測加上 ?v=APP_CACHE_VER 防舊快取。
 // 變更摘要：
 // 1. 5分鐘熱身操新增「每分鐘關鍵單字慢速跟讀按鈕」（100% 離線 TTS 0.75x），隨倒數分鐘自動切換單字。
 // 2. 執行清單加上「直達對應分頁／外部練習網站」小按鈕，並將「✓ 完成 (+5分)」與 t1 任務連動以防重複計時。
@@ -458,6 +465,7 @@ Start now by greeting me slowly and asking one simple question about my day.`
 // ==========================================
 
 const STORAGE_KEY = "bno_b2_english_state_v1";
+const VOICE_PREF_KEY = "bno_b2_uk_voice_v1";
 const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const STATE_KEYS = ["totalMins", "streak", "lastLitDate", "dailyLog", "phraseStars", "selectedSlots", "phonicsStars"];
@@ -749,14 +757,192 @@ function updateStreakAndHeader() {
 }
 
 // ==========================================
-// 3. 英式英語 TTS 發音引擎（Web Speech API + Web Audio CVC 節奏提示）
+// 3. 英式英語雙引擎（靜態母語 MP3 優先 + 穩定版 en-GB TTS 兜底）
 // ==========================================
+// 若已將英式母語 MP3 放上 ./audio/phonics/，只需放一份 manifest.json：
+// {
+//   "baseUrl": "./audio/phonics",
+//   "letterPrefix": "",
+//   "wordPrefix": "word-",
+//   "letters": ["a", "b", "c", ..., "z"],
+//   "words": []
+// }
+// 預設對應檔名：./audio/phonics/a.mp3–z.mp3 與 ./audio/phonics/word-<word>.mp3
+// 未放置 manifest.json 前，不會對每個按鈕發送 404 請求，無延遲直接退回 en-GB TTS。
+
+const AUDIO_BASE_URL = "./audio/phonics";
+const AUDIO_MANIFEST_URL = `${AUDIO_BASE_URL}/manifest.json`;
+
+const audioManifest = {
+ loaded: false,
+ baseUrl: AUDIO_BASE_URL,
+ letterPrefix: "",
+ wordPrefix: "word-",
+ letters: new Set(),
+ words: new Set(),
+ failedUrls: new Set()
+};
+
+const audioBlobUrlCache = new Map();
+
+function buildLetterAudioPath(ch) {
+ const key = String(ch || "").toLowerCase();
+ return `${audioManifest.baseUrl}/${audioManifest.letterPrefix}${key}.mp3`;
+}
+
+function buildWordAudioPath(word) {
+ const key = String(word || "").trim().toLowerCase();
+ return `${audioManifest.baseUrl}/${audioManifest.wordPrefix}${key}.mp3`;
+}
+
+function hasLetterAudio(ch) {
+ const key = String(ch || "").toLowerCase();
+ if (!key || !audioManifest.letters.has(key)) return false;
+ return !audioManifest.failedUrls.has(buildLetterAudioPath(key));
+}
+
+function getLetterAudioUrl(ch) {
+ const key = String(ch || "").toLowerCase();
+ return hasLetterAudio(key) ? buildLetterAudioPath(key) : "";
+}
+
+function hasWordAudio(word) {
+ const key = String(word || "").trim().toLowerCase();
+ if (!key || !/^[a-z]+$/.test(key) || !audioManifest.words.has(key)) return false;
+ return !audioManifest.failedUrls.has(buildWordAudioPath(key));
+}
+
+function getWordAudioUrl(word) {
+ const key = String(word || "").trim().toLowerCase();
+ return hasWordAudio(key) ? buildWordAudioPath(key) : "";
+}
+
+function hasAnyPhonicsAudio() {
+ return audioManifest.letters.size > 0 || audioManifest.words.size > 0;
+}
+
+async function loadAudioManifest() {
+ try {
+  const res = await fetch(`${AUDIO_MANIFEST_URL}?v=${encodeURIComponent(APP_CACHE_VER)}`, { cache: "no-cache" });
+  if (!res.ok) return;
+  const ct = (res.headers.get("content-type") || "").toLowerCase();
+  if (!ct.includes("json")) return;
+  const data = await res.json();
+  if (!isPlainObject(data)) return;
+
+  if (typeof data.baseUrl === "string" && data.baseUrl.trim()) {
+   audioManifest.baseUrl = data.baseUrl.trim().replace(/\/+$/, "");
+  }
+  if (typeof data.letterPrefix === "string") {
+   audioManifest.letterPrefix = data.letterPrefix.trim();
+  }
+  if (typeof data.wordPrefix === "string") {
+   audioManifest.wordPrefix = data.wordPrefix.trim();
+  }
+  audioManifest.letters.clear();
+  audioManifest.words.clear();
+  audioManifest.failedUrls.clear();
+  if (Array.isArray(data.letters)) {
+   data.letters.forEach(item => {
+    if (typeof item === "string" && item.trim()) {
+     audioManifest.letters.add(item.trim().toLowerCase());
+    }
+   });
+  }
+  if (Array.isArray(data.words)) {
+   data.words.forEach(item => {
+    if (typeof item === "string" && item.trim()) {
+     audioManifest.words.add(item.trim().toLowerCase());
+    }
+   });
+  }
+  audioManifest.loaded = hasAnyPhonicsAudio();
+  renderPhonics();
+ } catch {
+  // 沒有放置 manifest.json 或離線時，靜默使用 TTS 模式
+ }
+}
+
+// 單字母無 MP3 時的近似純音提示（避免系統 TTS 把 c 讀成 see、a 讀成 ay、s 讀成 ess）
+// 注意：瀏覽器 TTS 無法完全重現純短母音 /æ/、/ɪ/、/ɒ/、/ʌ/ 與無母音尾巴的清子音，精準純音建議搭配母語 MP3。
+const PHONEME_TTS_FALLBACK = {
+ s: "suh",
+ a: "ah",
+ t: "tuh",
+ p: "puh",
+ i: "ih",
+ n: "nuh",
+ c: "kuh",
+ k: "kuh",
+ e: "eh",
+ h: "huh",
+ r: "ruh",
+ m: "muh",
+ d: "duh",
+ g: "guh",
+ o: "aw",
+ u: "uh",
+ l: "luh",
+ f: "fuh",
+ b: "buh",
+ j: "juh",
+ z: "zuh",
+ w: "wuh",
+ v: "vuh",
+ q: "kwuh",
+ x: "kuh suh",
+ y: "yuh"
+};
 
 let cachedVoices = [];
-function loadVoices() {
- if ("speechSynthesis" in window) {
- cachedVoices = window.speechSynthesis.getVoices();
+let selectedVoiceName = "";
+
+try {
+ selectedVoiceName = localStorage.getItem(VOICE_PREF_KEY) || "";
+} catch {
+ selectedVoiceName = "";
+}
+
+function getAvailableVoices() {
+ if (!("speechSynthesis" in window)) return [];
+ const live = window.speechSynthesis.getVoices();
+ if (live && live.length > 0) {
+ cachedVoices = live;
  }
+ return cachedVoices;
+}
+
+function scoreUKVoice(v) {
+ const name = String(v.name || "");
+ let score = 0;
+ if (/natural|neural|enhanced|premium/i.test(name)) score += 50;
+ if (/google uk english/i.test(name)) score += 40;
+ if (/google|british|united kingdom|england|\buk\b/i.test(name)) score += 25;
+ if (/serena|daniel|martha|kate|arthur|oliver|libby|sonia|ryan|george|hazel|susan/i.test(name)) score += 15;
+ if (v.localService) score += 5;
+ return score;
+}
+
+function getUKVoices() {
+ const all = getAvailableVoices();
+ return all
+ .filter(v => /^en[-_]gb$/i.test(String(v.lang || "").trim()))
+ .sort((a, b) => scoreUKVoice(b) - scoreUKVoice(a));
+}
+
+function pickBestUKVoice() {
+ const ukVoices = getUKVoices();
+ if (!ukVoices.length) return null;
+ if (selectedVoiceName) {
+ const manual = ukVoices.find(v => v.name === selectedVoiceName);
+ if (manual) return manual;
+ }
+ return ukVoices[0];
+}
+
+function loadVoices() {
+ getAvailableVoices();
+ updatePhonicsVoiceBar();
 }
 loadVoices();
 if ("speechSynthesis" in window) {
@@ -765,50 +951,33 @@ if ("speechSynthesis" in window) {
 
 let abTimer = null;
 let blendTimers = [];
-let phonicsAudioCtx = null;
-let phonicsAudioTimers = [];
+let blendWaiters = [];
+let blendRunId = 0;
+let currentAudio = null;
+let activeUtterance = null;
+let speechSessionId = 0;
 
-function getPhonicsAudioContext() {
- const AudioCtx = window.AudioContext || window.webkitAudioContext;
- if (!AudioCtx) return null;
- if (!phonicsAudioCtx) {
- phonicsAudioCtx = new AudioCtx();
+function stopAudioOnly() {
+ if (currentAudio) {
+ const a = currentAudio;
+ currentAudio = null;
+ a.onended = null;
+ a.onerror = null;
+ try {
+ a.pause();
+ a.currentTime = 0;
+ } catch {
+ // 忽略瀏覽器音訊重置例外
  }
- if (phonicsAudioCtx.state === "suspended") {
- phonicsAudioCtx.resume().catch(() => {});
  }
- return phonicsAudioCtx;
-}
-
-function clearPhonicsAudio() {
- phonicsAudioTimers.forEach(id => clearTimeout(id));
- phonicsAudioTimers = [];
-}
-
-function playTilePulse(idx, isVowel) {
- const ctx = getPhonicsAudioContext();
- if (!ctx) return;
- const now = ctx.currentTime;
- const osc = ctx.createOscillator();
- const gain = ctx.createGain();
- const baseFreq = isVowel ? 520 : 410 + idx * 45;
- osc.type = "sine";
- osc.frequency.setValueAtTime(baseFreq, now);
-
- gain.gain.setValueAtTime(0.0001, now);
- gain.gain.exponentialRampToValueAtTime(0.06, now + 0.015);
- gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
-
- osc.connect(gain);
- gain.connect(ctx.destination);
- osc.start(now);
- osc.stop(now + 0.16);
 }
 
 function clearBlendTimers() {
  blendTimers.forEach(id => clearTimeout(id));
  blendTimers = [];
- clearPhonicsAudio();
+ const pendingWaiters = blendWaiters;
+ blendWaiters = [];
+ pendingWaiters.forEach(fn => fn(false));
  document.querySelectorAll(".blending-active").forEach(el => el.classList.remove("blending-active"));
 }
 
@@ -821,29 +990,213 @@ function clearABTimer() {
 }
 
 function stopSpeech() {
+ blendRunId++;
+ speechSessionId++;
  clearABTimer();
+ stopAudioOnly();
+ activeUtterance = null;
  if ("speechSynthesis" in window) {
+ if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
  window.speechSynthesis.cancel();
+ }
  }
 }
 
-function speakUK(text, rate = 1.0) {
- clearABTimer();
- if (!("speechSynthesis" in window)) {
- showToast("此瀏覽器不支援語音朗讀，請使用 Chrome 或 Safari");
- return;
+function waitBlend(ms, myRun) {
+ if (myRun !== blendRunId) return Promise.resolve(false);
+ return new Promise(resolve => {
+ let settled = false;
+ const finish = ok => {
+ if (settled) return;
+ settled = true;
+ blendTimers = blendTimers.filter(x => x !== id);
+ blendWaiters = blendWaiters.filter(x => x !== finish);
+ resolve(ok);
+ };
+ const id = setTimeout(() => finish(myRun === blendRunId), ms);
+ blendTimers.push(id);
+ blendWaiters.push(finish);
+ });
+}
+
+async function resolveAudioPlaySrc(url) {
+ if (audioBlobUrlCache.has(url)) return audioBlobUrlCache.get(url);
+ try {
+  const res = await fetch(url, { cache: "force-cache" });
+  if (!res.ok) {
+   if (navigator.onLine !== false) audioManifest.failedUrls.add(url);
+   throw new Error(`HTTP ${res.status}`);
+  }
+  const ct = (res.headers.get("content-type") || "").toLowerCase();
+  if (ct.includes("html")) {
+   audioManifest.failedUrls.add(url);
+   throw new Error("unexpected html response for audio");
+  }
+  const blob = await res.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  audioBlobUrlCache.set(url, blobUrl);
+  return blobUrl;
+ } catch {
+  return url;
  }
+}
+
+function applyAudioPlaybackRate(audio, safeRate) {
+ try {
+  audio.defaultPlaybackRate = safeRate;
+  audio.playbackRate = safeRate;
+  if ("preservesPitch" in audio) audio.preservesPitch = true;
+  else if ("webkitPreservesPitch" in audio) audio.webkitPreservesPitch = true;
+  else if ("mozPreservesPitch" in audio) audio.mozPreservesPitch = true;
+ } catch {}
+}
+
+function playAudioUrlAsync(url, sessionId, maxMs = 6000, rate = 1.0) {
+ return resolveAudioPlaySrc(url).then(playSrc => new Promise((resolve, reject) => {
+  if (sessionId !== speechSessionId) {
+   resolve(false);
+   return;
+  }
+  if (audioManifest.failedUrls.has(url)) {
+   reject(new Error("audio unavailable"));
+   return;
+  }
+  const safeRate = (typeof rate === "number" && Number.isFinite(rate))
+   ? Math.min(2.0, Math.max(0.5, rate))
+   : 1.0;
+
+  stopAudioOnly();
+  const audio = new Audio(playSrc);
+  audio.preload = "auto";
+  applyAudioPlaybackRate(audio, safeRate);
+  audio.addEventListener("loadedmetadata", () => applyAudioPlaybackRate(audio, safeRate), { once: true });
+  currentAudio = audio;
+  let settled = false;
+
+  const cleanup = () => {
+   clearTimeout(safetyTimer);
+   audio.onended = null;
+   audio.onerror = null;
+   if (currentAudio === audio) currentAudio = null;
+  };
+
+  const safetyTimer = setTimeout(() => {
+   if (settled) return;
+   settled = true;
+   cleanup();
+   try { audio.pause(); } catch {}
+   resolve(sessionId === speechSessionId);
+  }, maxMs);
+
+  audio.onended = () => {
+   if (settled) return;
+   settled = true;
+   cleanup();
+   resolve(sessionId === speechSessionId);
+  };
+
+  audio.onerror = () => {
+   if (settled) return;
+   settled = true;
+   if (playSrc !== url) {
+    try { URL.revokeObjectURL(playSrc); } catch {}
+    audioBlobUrlCache.delete(url);
+   }
+   if (navigator.onLine !== false) audioManifest.failedUrls.add(url);
+   cleanup();
+   reject(new Error("audio load failed"));
+  };
+
+  const playPromise = audio.play();
+  if (playPromise && typeof playPromise.catch === "function") {
+   playPromise.catch(err => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    reject(err);
+   });
+  }
+ }));
+}
+
+async function speakUKAsync(text, rate = 1.0, options = {}) {
+ const {
+ audioUrl = "",
+ fallbackText = "",
+ fallbackRate = null,
+ maxMs = 5000,
+ keepBlend = false,
+ expectedRunId = null
+ } = options;
+
+ if (!keepBlend) {
+ stopSpeech();
+ } else {
+ speechSessionId++;
+ stopAudioOnly();
+ activeUtterance = null;
+ if ("speechSynthesis" in window && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
  window.speechSynthesis.cancel();
- const utter = new SpeechSynthesisUtterance(text);
- utter.lang = "en-GB";
- utter.rate = rate;
+ }
+ }
 
- const ukVoice =
- cachedVoices.find(v => v.lang === "en-GB" && v.name.includes("Google")) ||
- cachedVoices.find(v => v.lang === "en-GB" || v.lang === "en_GB");
- if (ukVoice) utter.voice = ukVoice;
+ const mySession = speechSessionId;
+ if (expectedRunId !== null && expectedRunId !== blendRunId) return false;
 
- window.speechSynthesis.speak(utter);
+ const autoWordUrl = !audioUrl && /^[a-z]+$/i.test(String(text || "").trim())
+ ? getWordAudioUrl(text)
+ : "";
+ const targetUrl = audioUrl || autoWordUrl;
+
+ if (targetUrl) {
+ try {
+ const ok = await playAudioUrlAsync(targetUrl, mySession, maxMs, rate);
+ if (expectedRunId !== null && expectedRunId !== blendRunId) return false;
+ return ok;
+ } catch {
+ if (mySession !== speechSessionId) return false;
+ if (expectedRunId !== null && expectedRunId !== blendRunId) return false;
+ updatePhonicsVoiceBar();
+ }
+ }
+
+ const ttsText = targetUrl && fallbackText ? fallbackText : text;
+ const ttsRate = targetUrl && fallbackRate !== null ? fallbackRate : rate;
+ const ok = await runTTSAsync(ttsText, ttsRate, mySession, maxMs);
+ if (expectedRunId !== null && expectedRunId !== blendRunId) return false;
+ return ok;
+}
+
+function speakUK(text, rate = 1.0, audioUrl = "") {
+ speakUKAsync(text, rate, { audioUrl, keepBlend: false });
+}
+
+function speakPhonemeAsync(ch, options = {}) {
+ const key = String(ch || "").toLowerCase();
+ const fallbackText = PHONEME_TTS_FALLBACK[key] || key;
+ const url = getLetterAudioUrl(key);
+ if (url) {
+  const targetRate = typeof options.rate === "number" ? options.rate : phonicsRate;
+  const scaledMaxMs = Math.max(options.maxMs || 1800, Math.ceil(1800 / Math.max(0.5, targetRate)));
+  return speakUKAsync(key, targetRate, {
+   audioUrl: url,
+   fallbackText,
+   fallbackRate: 0.92,
+   maxMs: scaledMaxMs,
+   keepBlend: Boolean(options.keepBlend),
+   expectedRunId: options.expectedRunId ?? null
+  });
+ }
+ // TTS 近似音用稍快速度（0.92x）收短多餘的弱母音尾巴
+ return speakUKAsync(fallbackText, 0.92, {
+  maxMs: options.maxMs || 1300,
+  keepBlend: Boolean(options.keepBlend),
+  expectedRunId: options.expectedRunId ?? null
+ });
+}
+
+function speakPhoneme(ch) {
+ speakPhonemeAsync(ch, { keepBlend: false });
 }
 
 function showToast(msg, duration = 2200) {
@@ -1277,17 +1630,19 @@ function renderIPA() {
  });
 
  container.querySelectorAll("[data-ab]").forEach(btn => {
- btn.addEventListener("click", () => {
+ btn.addEventListener("click", async () => {
  const [w1, w2] = btn.dataset.ab.split("|");
  if (!w1) return;
- speakUK(w1, 0.82);
- if (!w2) return;
- abTimer = setTimeout(() => {
- abTimer = null;
+ stopSpeech();
+ const myRun = ++blendRunId;
  const ipaTab = document.getElementById("tab-ipa");
  if (!ipaTab || !ipaTab.classList.contains("active") || document.hidden) return;
- speakUK(w2, 0.82);
- }, 950);
+
+ await speakUKAsync(w1, 0.82, { keepBlend: true, expectedRunId: myRun, maxMs: 2200 });
+ if (!w2 || myRun !== blendRunId) return;
+ const ok = await waitBlend(320, myRun);
+ if (!ok || !ipaTab.classList.contains("active") || document.hidden) return;
+ await speakUKAsync(w2, 0.82, { keepBlend: true, expectedRunId: myRun, maxMs: 2200 });
  });
  });
 }
@@ -1447,8 +1802,8 @@ function renderAI() {
 
 
 // ==========================================
-// 4B. 英式自然拼讀 Phonics 模組（v2026-12-21-h）
-// 依據英國 Letters & Sounds / SATPIN 順序設計，全數離線 en-GB 發音
+// 4B. 英式自然拼讀 Phonics 模組（v2026-12-21-j）
+// 依據英國 Letters & Sounds / SATPIN 順序設計；MP3 音檔優先＋en-GB TTS 兜底
 // ==========================================
 
 const PHONICS_LETTER_SETS = [
@@ -1591,6 +1946,76 @@ function updatePhonicsProgressPill() {
  if (pill) pill.textContent = `已熟練 ${countPhonicsMastered()} / ${PHONICS_TOTAL_ITEMS}`;
 }
 
+function escapeHtmlAttr(str) {
+ return String(str)
+ .replace(/&/g, "&amp;")
+ .replace(/"/g, "&quot;")
+ .replace(/</g, "&lt;")
+ .replace(/>/g, "&gt;");
+}
+
+function updatePhonicsVoiceBar() {
+ const container = document.getElementById("phonics-container");
+ if (!container || !container.parentNode) return;
+
+ let bar = document.getElementById("phonics-voice-bar");
+ if (!bar) {
+ bar = document.createElement("div");
+ bar.id = "phonics-voice-bar";
+ bar.style.cssText = "background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 11px;margin-bottom:10px;font-size:0.78rem;line-height:1.45;color:#334155;";
+ container.insertAdjacentElement("beforebegin", bar);
+ }
+
+ const ukVoices = getUKVoices();
+ const activeVoice = pickBestUKVoice();
+ const activeLetterCount = Array.from(audioManifest.letters).filter(k => !audioManifest.failedUrls.has(buildLetterAudioPath(k))).length;
+ const activeWordCount = Array.from(audioManifest.words).filter(k => !audioManifest.failedUrls.has(buildWordAudioPath(k))).length;
+ const usingMp3Letters = activeLetterCount > 0;
+ const usingMp3Words = activeWordCount > 0;
+
+ let statusLine = "";
+ if (usingMp3Letters && usingMp3Words) {
+ statusLine = `🎧 <strong>音檔模式</strong>：已載入英式母語 MP3（單音 ${activeLetterCount} / 單字 ${activeWordCount}）`;
+ } else if (usingMp3Letters || usingMp3Words) {
+ const ttsTag = activeVoice ? `｜TTS：${escapeHtmlAttr(activeVoice.name)}` : "";
+ statusLine = `🎧 <strong>混合模式</strong>：純音 MP3 已就緒（${activeLetterCount} 粒，單字 ${activeWordCount}）${ttsTag}`;
+ } else if (activeVoice) {
+ statusLine = `🔊 <strong>系統 TTS</strong>：${escapeHtmlAttr(activeVoice.name)}`;
+ } else {
+ statusLine = `⚠️ <strong>未偵測到 en-GB 英式語音包</strong>，建議喺手機「文字轉語音」安裝英國英語（或上傳母語 MP3）`;
+ }
+
+ const voiceSelectHtml = ukVoices.length > 1
+ ? `<div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap">
+ <select id="phonics-voice-select" aria-label="選擇英式語音聲線" style="flex:1;min-width:140px;font-size:0.76rem;padding:4px 6px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a">
+ ${ukVoices.map(v => `<option value="${escapeHtmlAttr(v.name)}" ${activeVoice && v.name === activeVoice.name ? "selected" : ""}>${escapeHtmlAttr(v.name)}</option>`).join("")}
+ </select>
+ <button type="button" class="btn-mini" id="btn-voice-test">試聽 cat</button>
+ </div>`
+ : "";
+
+ const noteHtml = !usingMp3Letters
+ ? `<div style="color:#64748b;margin-top:3px">註：純音（如 /æ/、/ɪ/、/ɒ/）暫用 TTS 近似發音代替；上傳 MP3 至 <code>audio/phonics/</code> 即自動切換。</div>`
+ : "";
+
+ bar.innerHTML = `<div>${statusLine}</div>${voiceSelectHtml}${noteHtml}`;
+
+ const sel = document.getElementById("phonics-voice-select");
+ if (sel) {
+ sel.addEventListener("change", () => {
+ selectedVoiceName = sel.value;
+ try { localStorage.setItem(VOICE_PREF_KEY, selectedVoiceName); } catch {}
+ showToast(`已切換聲線：${selectedVoiceName}`, 1800);
+ speakUK("cat", phonicsRate);
+ });
+ }
+
+ const testBtn = document.getElementById("btn-voice-test");
+ if (testBtn) {
+ testBtn.addEventListener("click", () => speakUK("cat", phonicsRate));
+ }
+}
+
 function togglePhonicsMastered(key) {
  if (!state.phonicsStars || typeof state.phonicsStars !== "object") state.phonicsStars = {};
  const next = isPhonicsMastered(key) ? 0 : 1;
@@ -1613,6 +2038,7 @@ function renderPhonics() {
  const container = document.getElementById("phonics-container");
  if (!container) return;
  updatePhonicsProgressPill();
+ updatePhonicsVoiceBar();
 
  if (activePhonicsTab === "letters") {
  renderPhonicsLetters(container);
@@ -1630,6 +2056,7 @@ function renderPhonicsLetters(container) {
  const curKey = getPhonicsStarKey("L", current.ch);
  const curMastered = isPhonicsMastered(curKey);
  const upper = current.ch.toUpperCase();
+ const hasPureMp3 = hasLetterAudio(current.ch);
 
  const detailHtml = `
  <div class="card letter-detail-card">
@@ -1645,6 +2072,7 @@ function renderPhonicsLetters(container) {
  </div>
  <div class="ipa-tip">👄 ${current.tip}</div>
  <div class="letter-actions">
+ <button type="button" class="btn-mini" data-p-phoneme="${current.ch}"><span aria-hidden="true">🎯</span> ${hasPureMp3 ? "讀純音" : "讀純音(近似)"} (${current.ipa})</button>
  <button type="button" class="btn-mini" data-p-speak="${current.word}"><span aria-hidden="true">🔊</span> 讀示範字 (${current.word})</button>
  <button type="button" class="btn-mini" data-p-speak="${upper}" data-p-rate-override="0.82"><span aria-hidden="true">🔤</span> 讀字母名 (${upper})</button>
  </div>
@@ -1680,7 +2108,12 @@ function renderPhonicsLetters(container) {
  selectedPhonicsLetter = btn.dataset.pLetter;
  const info = PHONICS_LETTERS.find(x => x.ch === selectedPhonicsLetter);
  renderPhonicsLetters(container);
- if (info) speakUK(info.word, phonicsRate);
+ if (!info) return;
+ if (hasLetterAudio(info.ch)) {
+ speakPhoneme(info.ch);
+ } else {
+ speakUK(info.word, phonicsRate);
+ }
  });
  });
 
@@ -1689,7 +2122,7 @@ function renderPhonicsLetters(container) {
 
 function renderPhonicsCVC(container) {
  const intro = `<div class="card" style="padding:12px 14px;margin-bottom:10px">
- <p class="helper-text" style="margin:0"><span aria-hidden="true">💡</span> <strong>拼讀法：</strong>撳「逐粒跟讀」會按節奏高亮 3 個字母並播出柔和拍子提示，再播慢速英式整字發音；黃色格子係短母音。嘗試自己先出聲將三粒純音連埋一齊！</p>
+ <p class="helper-text" style="margin:0"><span aria-hidden="true">💡</span> <strong>拼讀法：</strong>撳「逐粒跟讀」會依次讀出 3 粒字母音，再讀慢速英式整字（亦可以直接撳任何單格重聽）；黃色格子係短母音。嘗試先跟讀三粒音，再連埋一齊！</p>
  </div>`;
 
  const groupsHtml = PHONICS_CVC_GROUPS.map(grp => {
@@ -1706,14 +2139,14 @@ function renderPhonicsCVC(container) {
  </div>
  <div class="cvc-blender">
  ${item.tiles.map((t, idx) => `
- <div class="cvc-tile ${t[2] ? "is-vowel" : ""}" data-cvc-tile="${item.word}-${idx}">
+ <div class="cvc-tile ${t[2] ? "is-vowel" : ""}" role="button" tabindex="0" style="cursor:pointer" data-cvc-tile="${item.word}-${idx}" data-cvc-sound="${t[0]}" aria-label="單獨聽 ${t[0]} 嘅音 ${t[1]}">
  <span class="cvc-tile-char">${t[0]}</span>
  <span class="cvc-tile-ipa">${t[1]}</span>
  </div>
  ${idx < 2 ? '<span class="cvc-arrow" aria-hidden="true">+</span>' : ''}
  `).join("")}
  <span class="cvc-arrow" aria-hidden="true">→</span>
- <div class="cvc-result" data-cvc-result="${item.word}">${item.word}</div>
+ <div class="cvc-result" role="button" tabindex="0" style="cursor:pointer" data-cvc-result="${item.word}" data-cvc-word="${item.word}" aria-label="讀整字 ${item.word}">${item.word}</div>
  </div>
  <div class="cvc-actions">
  <button type="button" class="btn-mini" data-cvc-blend="${item.word}"><span aria-hidden="true">🐢</span> 逐粒跟讀</button>
@@ -1725,40 +2158,87 @@ function renderPhonicsCVC(container) {
 
  container.innerHTML = intro + groupsHtml;
 
+ // 點擊／Enter 單格字母：直接聽該粒音
+ container.querySelectorAll("[data-cvc-sound]").forEach(tileEl => {
+ const playTile = () => {
+ stopSpeech();
+ tileEl.classList.add("blending-active");
+ const myRun = blendRunId;
+ speakPhonemeAsync(tileEl.dataset.cvcSound, { keepBlend: true, expectedRunId: myRun }).then(() => {
+ if (myRun === blendRunId) tileEl.classList.remove("blending-active");
+ });
+ };
+ tileEl.addEventListener("click", e => {
+ e.stopPropagation();
+ playTile();
+ });
+ tileEl.addEventListener("keydown", e => {
+ if (e.key === "Enter" || e.key === " ") {
+ e.preventDefault();
+ playTile();
+ }
+ });
+ });
+
+ // 點擊／Enter 結果字：直接讀整字
+ container.querySelectorAll("[data-cvc-word]").forEach(resEl => {
+ const playWord = () => {
+ stopSpeech();
+ resEl.classList.add("blending-active");
+ const myRun = blendRunId;
+ speakUKAsync(resEl.dataset.cvcWord, Math.min(phonicsRate, 0.78), { keepBlend: true, expectedRunId: myRun, maxMs: 2200 }).then(() => {
+ if (myRun === blendRunId) resEl.classList.remove("blending-active");
+ });
+ };
+ resEl.addEventListener("click", e => {
+ e.stopPropagation();
+ playWord();
+ });
+ resEl.addEventListener("keydown", e => {
+ if (e.key === "Enter" || e.key === " ") {
+ e.preventDefault();
+ playWord();
+ }
+ });
+ });
+
+ // 逐粒跟讀：事件驅動序列（逐格播音 → 播整字），絕不疊聲或得滴聲
  container.querySelectorAll("[data-cvc-blend]").forEach(btn => {
- btn.addEventListener("click", e => {
+ btn.addEventListener("click", async e => {
  e.stopPropagation();
  const word = btn.dataset.cvcBlend;
  const item = PHONICS_CVC.find(w => w.word === word);
+ if (!item) return;
+
  stopSpeech();
+ const myRun = blendRunId;
  const pTab = document.getElementById("tab-phonics");
  if (!pTab || !pTab.classList.contains("active") || document.hidden) return;
 
- getPhonicsAudioContext();
-
- [0, 1, 2].forEach(idx => {
- const t = setTimeout(() => {
- if (!pTab.classList.contains("active") || document.hidden) return;
+ for (let idx = 0; idx < item.tiles.length; idx++) {
+ if (myRun !== blendRunId || !pTab.classList.contains("active") || document.hidden) return;
  document.querySelectorAll(".blending-active").forEach(el => el.classList.remove("blending-active"));
  const tileEl = container.querySelector(`[data-cvc-tile="${word}-${idx}"]`);
  if (tileEl) tileEl.classList.add("blending-active");
- const isVowel = Boolean(item && item.tiles && item.tiles[idx] && item.tiles[idx][2]);
- playTilePulse(idx, isVowel);
- }, idx * 420);
- blendTimers.push(t);
- });
- const finalT = setTimeout(() => {
- if (!pTab.classList.contains("active") || document.hidden) return;
+
+ await speakPhonemeAsync(item.tiles[idx][0], { keepBlend: true, expectedRunId: myRun, maxMs: 1400 });
+ if (myRun !== blendRunId) return;
+ const okGap = await waitBlend(180, myRun);
+ if (!okGap) return;
+ }
+
+ if (myRun !== blendRunId || !pTab.classList.contains("active") || document.hidden) return;
+ const okPreWord = await waitBlend(160, myRun);
+ if (!okPreWord || !pTab.classList.contains("active") || document.hidden) return;
+
  document.querySelectorAll(".blending-active").forEach(el => el.classList.remove("blending-active"));
  const resEl = container.querySelector(`[data-cvc-result="${word}"]`);
  if (resEl) resEl.classList.add("blending-active");
- speakUK(word, Math.min(phonicsRate, 0.72));
- const clearT = setTimeout(() => {
- if (resEl) resEl.classList.remove("blending-active");
- }, 1100);
- blendTimers.push(clearT);
- }, 1320);
- blendTimers.push(finalT);
+
+ await speakUKAsync(word, Math.min(phonicsRate, 0.78), { keepBlend: true, expectedRunId: myRun, maxMs: 2400 });
+ if (myRun !== blendRunId) return;
+ await waitBlend(500, myRun);
+ if (resEl && myRun === blendRunId) resEl.classList.remove("blending-active");
  });
  });
 
@@ -1838,30 +2318,29 @@ function renderPhonicsMagicE(container) {
  container.innerHTML = intro + `<div class="stack-list">${cardsHtml}</div>`;
 
  container.querySelectorAll("[data-magice-ab]").forEach(btn => {
- btn.addEventListener("click", () => {
+ btn.addEventListener("click", async () => {
  const [w1, w2, id] = btn.dataset.magiceAb.split("|");
  if (!w1) return;
  stopSpeech();
+ const myRun = blendRunId;
+ const pTab = document.getElementById("tab-phonics");
+ if (!pTab || !pTab.classList.contains("active") || document.hidden) return;
+
  const boxA = container.querySelector(`[data-magice-box="${id}-a"]`);
  const boxB = container.querySelector(`[data-magice-box="${id}-b"]`);
  if (boxA) boxA.classList.add("blending-active");
- speakUK(w1, phonicsRate);
- if (!w2) return;
- abTimer = setTimeout(() => {
- abTimer = null;
- const pTab = document.getElementById("tab-phonics");
- if (!pTab || !pTab.classList.contains("active") || document.hidden) {
+ await speakUKAsync(w1, phonicsRate, { keepBlend: true, expectedRunId: myRun, maxMs: 2200 });
  if (boxA) boxA.classList.remove("blending-active");
- return;
- }
- if (boxA) boxA.classList.remove("blending-active");
+ if (!w2 || myRun !== blendRunId) return;
+
+ const okGap = await waitBlend(320, myRun);
+ if (!okGap || !pTab.classList.contains("active") || document.hidden) return;
+
  if (boxB) boxB.classList.add("blending-active");
- speakUK(w2, phonicsRate);
- const clearT = setTimeout(() => {
- if (boxB) boxB.classList.remove("blending-active");
- }, 1050);
- blendTimers.push(clearT);
- }, 950);
+ await speakUKAsync(w2, phonicsRate, { keepBlend: true, expectedRunId: myRun, maxMs: 2200 });
+ if (myRun !== blendRunId) return;
+ await waitBlend(350, myRun);
+ if (boxB && myRun === blendRunId) boxB.classList.remove("blending-active");
  });
  });
 
@@ -1873,6 +2352,12 @@ function bindPhonicsCommonHandlers(container) {
  btn.addEventListener("click", () => {
  const rate = btn.dataset.pRateOverride ? Number(btn.dataset.pRateOverride) : phonicsRate;
  speakUK(btn.dataset.pSpeak, rate);
+ });
+ });
+
+ container.querySelectorAll("[data-p-phoneme]").forEach(btn => {
+ btn.addEventListener("click", () => {
+ speakPhoneme(btn.dataset.pPhoneme);
  });
  });
 
@@ -1981,6 +2466,7 @@ renderPhrases();
 renderPhonics();
 renderIPA();
 renderAI();
+loadAudioManifest();
 if (storageReadFailed && storageReadErrorMsg) {
  showToast(`⚠️ ${storageReadErrorMsg}`, 4500);
 }
