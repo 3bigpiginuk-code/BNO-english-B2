@@ -1,1 +1,35 @@
-
+{
+  "version": "v2026-12-21-m",
+  "baseUrl": "./audio/phonics",
+  "letterPrefix": "",
+  "wordPrefix": "word-",
+  "letters": [
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f",
+    "g",
+    "h",
+    "i",
+    "j",
+    "k",
+    "l",
+    "m",
+    "n",
+    "o",
+    "p",
+    "q",
+    "r",
+    "s",
+    "t",
+    "u",
+    "v",
+    "w",
+    "x",
+    "y",
+    "z"
+  ],
+  "words": []
+}
