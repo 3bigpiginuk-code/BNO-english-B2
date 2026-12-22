@@ -1,9 +1,10 @@
-/* style.css (v2026-12-21-m) — 基於 v2026-12-21-l
+/* style.css (v2026-12-21-n) — 基於 v2026-12-21-m
  * 更新重點：
  * 1. 深色模式修復（#18）：移除 #phonics-voice-bar / #phonics-voice-select 寫死淺色 inline style，全部改用 CSS 變數
  * 2. 細字與觸控區微調（#16 / #18）：最小字級拉升至 >= 0.75rem（12px），常用按鈕／chip／sub-pill／speed-btn／master-btn／關閉掣／聲線下拉全部 >= 44px
  * 3. 「上次停喺邊」續讀條（#4 / #6）：新增 .resume-banner 與跳轉高亮 .resume-highlight，支援深色模式與減少動態效果偏好
  * 4. 細節打磨：.letter-hero-badge 改 min-width 避免 w W / m M 迫邊；窄螢幕 Magic E 直向排版；清除 inline styles
+ * 5. v2026-12-21-n（學習路線圖與進階 AI 指令樣式）：尾端追加 .level-tag-btn、.gate-item、.prompt-meta-row、.submilestone-list 及 #roadmap-detail / #roadmap-exam-card 長字與連結防溢位（overflow-wrap: anywhere），全面沿用深淺色 CSS 變數與 >= 44px 觸控區
  */
 
 :root {
@@ -1762,4 +1763,315 @@ h2 {
 #btn-import-file {
   flex: 1 1 140px;
   font-size: 0.86rem;
+}
+
+/* ==========================================
+ * v2026-12-21-n：A1–B2 學習路線圖與進階 AI 指令樣式
+ * ========================================== */
+
+.level-tag-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.25;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: var(--header-pill-bg);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 6px 12px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.level-tag-btn:hover {
+  background: rgba(15, 23, 42, 0.4);
+  border-color: rgba(255, 255, 255, 0.56);
+}
+
+.level-tag-btn:active {
+  transform: scale(0.98);
+}
+
+.gate-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 13px;
+  min-height: 52px;
+  color: var(--text);
+  cursor: pointer;
+  touch-action: manipulation;
+  overflow-wrap: anywhere;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.gate-item:active {
+  transform: scale(0.99);
+}
+
+.gate-item.checked,
+.gate-item[aria-checked="true"],
+.gate-item:has(input[type="checkbox"]:checked) {
+  background: var(--checked-bg);
+  border-color: var(--checked-border);
+}
+
+.gate-item input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  accent-color: var(--success);
+  cursor: pointer;
+}
+
+.gate-check-box {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 2px solid var(--checkbox-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.gate-item.checked .gate-check-box,
+.gate-item[aria-checked="true"] .gate-check-box {
+  background: var(--success);
+  border-color: var(--success);
+}
+
+.gate-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.gate-label {
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.gate-item.checked .gate-label,
+.gate-item[aria-checked="true"] .gate-label,
+.gate-item:has(input[type="checkbox"]:checked) .gate-label {
+  color: var(--checked-desc);
+}
+
+.gate-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 5px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.gate-target {
+  color: var(--primary-text);
+  font-weight: 600;
+}
+
+.prompt-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-bottom: 8px;
+  min-width: 0;
+}
+
+.prompt-level-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--badge-blue-bg);
+  color: var(--badge-blue-text);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.prompt-when-tag {
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.submilestone-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 12px;
+  padding: 0;
+}
+
+.submilestone-list > li,
+.submilestone-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: var(--text);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 9px 11px;
+  overflow-wrap: anywhere;
+}
+
+.submilestone-list > li.reached,
+.submilestone-item.reached {
+  background: var(--checked-bg);
+  border-color: var(--checked-border);
+  border-left-color: var(--success);
+}
+
+.submilestone-list > li.next,
+.submilestone-item.next {
+  background: var(--soft-blue);
+  border-color: var(--soft-blue-border);
+  border-left-color: var(--primary-light);
+}
+
+.submilestone-hours {
+  font-weight: 700;
+  color: var(--primary-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+#roadmap-detail,
+#roadmap-detail a,
+#roadmap-detail p,
+#roadmap-detail li,
+#roadmap-detail span,
+#roadmap-detail code,
+#roadmap-exam-card,
+#roadmap-exam-card a {
+  overflow-wrap: anywhere;
+}
+
+#roadmap-detail a,
+#roadmap-exam-card a {
+  color: var(--primary-text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.roadmap-minplan {
+  background: var(--soft-blue);
+  border: 1px solid var(--soft-blue-border);
+  border-left: 4px solid var(--primary-light);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+
+.roadmap-minplan-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--soft-blue-text);
+  margin-bottom: 3px;
+}
+
+.roadmap-minplan-steps {
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.roadmap-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 12px;
+  padding-left: 18px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.roadmap-progress-track {
+  width: 100%;
+  height: 9px;
+  background: var(--surface-chip);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+  margin: 8px 0;
+}
+
+.roadmap-progress-fill {
+  height: 100%;
+  background: var(--primary-light);
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+.roadmap-progress-fill.gold {
+  background: var(--gold);
+}
+
+.roadmap-meta-note {
+  font-size: 0.78rem;
+  line-height: 1.48;
+  color: var(--muted);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 11px;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+
+#btn-roadmap-back,
+#btn-roadmap-ai {
+  min-height: 44px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .level-tag-btn,
+  .gate-item,
+  .roadmap-progress-fill {
+    transition: none;
+  }
+
+  .level-tag-btn:active,
+  .gate-item:active {
+    transform: none;
+  }
 }

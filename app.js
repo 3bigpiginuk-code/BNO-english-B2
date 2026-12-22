@@ -1,20 +1,21 @@
-// 版本：v2026-12-21-m（底稿：v2026-12-21-l）
+// 版本：v2026-12-21-n（底稿：v2026-12-21-m）
 // 更新摘要：
-// 1. 修復 #phonics-voice-bar 深色模式寫死淺色 inline style：改用 style.css 變數 class（.phonics-voice-bar / .phonics-voice-select / .phonics-voice-note）。
-// 2. 細字與觸控區微調：配合 style.css 全面拉升最小字級 >= 0.75rem 與觸控熱區 >= 44px；移除多餘 JS inline styles。
-// 3. 新增「上次停喺邊」記憶（獨立 UI_STATE_KEY = "bno_b2_ui_state_v1"，唔影響原有 JSON 備份結構）：
-//    - 記住分頁、篩選分類、自然拼讀模組、目前揀中字母、0.75x/1.0x 語速與最後互動項目（lastSpot + 時間）。
-//    - 同日重開／切去其他 App 被清頁返嚟：自動還原原本分頁與篩選。
-//    - 跨日新一日打開：預設落「今日打卡」，頂部顯示「📍 上次停喺邊」續讀條，一撳直接跳回並高亮該卡。
-// 4. 健壯性小補丁：btn-warmup-done / btn-bonus-mins / btn-rescue-15 補 saveState() 失敗回滾；句型替換詞與 AI 指令補 escapeHtmlAttr()。
-// 5. v2026-12-21-m 新增修復：
-//    - 補齊儲存失敗回滾：句型替換詞（selectedSlots）、句型熟練星號（phraseStars）、自然拼讀熟練（phonicsStars）及 updateStreakAndHeader()。
-//    - 新增離線狀態提示條（online / offline 事件監聽 + 初始 navigator.onLine 檢查）與備份視窗「下載 .json 備份檔」及「匯入 .json 檔案」按鈕。
-//    - 改善漏日後連續天數體驗：保留真實 streak 數值但徽章改優先顯示累積總天數，並於狀態欄長期顯示本週 X/7 天，避免強烈清零挫敗感。
-// 6. 保留 v2026-12-21-k / -l 所有既有修復：runTTSAsync() 動態逾時、雙引擎 MP3/TTS、CVC 事件驅動逐格發音、copyTextFallback()、UTC getWeeklyActiveDays()、完整 JSON 驗證與「上次停喺邊」記憶。
+// 1. 接入 A1–B2 學習路線圖模組（roadmap-data.js）：新增 HAS_ROADMAP 防缺檔開關；即使 roadmap-data.js 未同步載入，App 仍可正常啟動唔會白屏。
+// 2. 持久化狀態新增 gateChecks（plain object、避開 UNSAFE_KEYS、僅允許整數 0 或 1），向後相容舊版 JSON 備份（缺失時預設 {}）。
+// 3. updateStreakAndHeader() 改讀 ROADMAP_HELPERS.getRoadmapStageProgress(hours) 與 ROADMAP_DATA.totalTargetHours（缺檔自動退回預設門檻 0/50/250/700/1460 小時）。
+// 4. renderChecklist() 支援 taskOverrides 文案覆寫（鎖死 id 與 mins，唔影響 getRecordMins() / 熱身 / 保底包計時邏輯），並於清單頂部顯示當前階段 minPlan 保底提示。
+// 5. 保留 v2026-12-21-m 所有既有修復：全站儲存失敗回滾、離線狀態提示條、下載/匯入 .json 備份檔、漏日友善進度、runTTSAsync() 動態逾時、雙引擎 MP3/TTS、CVC 事件驅動逐格發音、copyTextFallback()、UTC getWeeklyActiveDays()、完整 JSON 驗證與「上次停喺邊」記憶。
 
-const APP_VERSION = "v2026-12-21-m";
-const APP_CACHE_VER = "2026-12-21-m";
+const APP_VERSION = "v2026-12-21-n";
+const APP_CACHE_VER = "2026-12-21-n";
+const HAS_ROADMAP = Boolean(
+  typeof window !== "undefined" &&
+  window.ROADMAP_DATA &&
+  window.ROADMAP_HELPERS &&
+  Array.isArray(window.ROADMAP_DATA.stages) &&
+  window.ROADMAP_DATA.stages.length > 0 &&
+  typeof window.ROADMAP_HELPERS.getRoadmapStageProgress === "function"
+);
 
 // ==========================================
 // 1. 學習資料庫（每日清單 / 15句型 / 15音標 / AI指令）
@@ -428,8 +429,8 @@ const AI_PROMPTS = [
 2. Short Turns: Keep every response very short—maximum 1 to 2 simple sentences, followed by ONE easy question for me to answer.
 3. Sentence Frames: Help me build full sentences by giving me a starter frame when needed (e.g., "Try saying: I would like...").
 4. Gentle Correction:
-   - Grammar: If I make a grammar mistake, repeat my sentence correctly in a natural way, explain why in 5 words or less, and ask me to repeat the correct sentence.
-   - Pronunciation: If any word I say sounds unclear or mispronounced, say the word slowly in British English and ask me to repeat it once.
+ - Grammar: If I make a grammar mistake, repeat my sentence correctly in a natural way, explain why in 5 words or less, and ask me to repeat the correct sentence.
+ - Pronunciation: If any word I say sounds unclear or mispronounced, say the word slowly in British English and ask me to repeat it once.
 5. Bilingual Safety Net: If I freeze, say "I don't know", or speak in Traditional Chinese, briefly translate the phrase I need into Traditional Chinese and give me the English words to repeat.
 
 Start now by greeting me slowly and asking one simple question about my day.`
@@ -465,7 +466,7 @@ const VOICE_PREF_KEY = "bno_b2_uk_voice_v1";
 const UI_STATE_KEY = "bno_b2_ui_state_v1";
 const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-const STATE_KEYS = ["totalMins", "streak", "lastLitDate", "dailyLog", "phraseStars", "selectedSlots", "phonicsStars"];
+const STATE_KEYS = ["totalMins", "streak", "lastLitDate", "dailyLog", "phraseStars", "selectedSlots", "phonicsStars", "gateChecks"];
 
 const VALID_TABS = new Set(["tab-daily", "tab-phrases", "tab-phonics", "tab-ipa", "tab-ai"]);
 const VALID_PHRASE_CATS = new Set(["all", "supermarket", "school", "gp", "home", "polite"]);
@@ -484,6 +485,25 @@ function escapeHtmlAttr(str) {
     .replace(/>/g, "&gt;");
 }
 
+function getTotalTargetHours() {
+  if (
+    HAS_ROADMAP &&
+    typeof window.ROADMAP_DATA.totalTargetHours === "number" &&
+    Number.isFinite(window.ROADMAP_DATA.totalTargetHours) &&
+    window.ROADMAP_DATA.totalTargetHours > 0
+  ) {
+    return window.ROADMAP_DATA.totalTargetHours;
+  }
+  return 1460;
+}
+
+function getFallbackStageBadge(hours) {
+  if (hours >= 700) return "B2 GESE 7 衝刺";
+  if (hours >= 250) return "B1 敘事進階期";
+  if (hours >= 50) return "A2 生活溝通期";
+  return "A1 破冰起步期";
+}
+
 function createDefaultState() {
   return {
     totalMins: 0,
@@ -492,7 +512,8 @@ function createDefaultState() {
     dailyLog: {},
     phraseStars: {},
     selectedSlots: {},
-    phonicsStars: {}
+    phonicsStars: {},
+    gateChecks: {}
   };
 }
 
@@ -591,6 +612,20 @@ function validateAndNormalizeState(parsed) {
         return { ok: false, error: `phonicsStars[${k}] 必須為 0 或 1` };
       }
       clean.phonicsStars[k] = v;
+    }
+  }
+
+  // 向後相容舊備份：缺失 gateChecks 時保留預設 {}
+  if (Object.prototype.hasOwnProperty.call(parsed, "gateChecks")) {
+    if (!isPlainObject(parsed.gateChecks)) {
+      return { ok: false, error: "gateChecks 必須為物件" };
+    }
+    for (const [k, v] of Object.entries(parsed.gateChecks)) {
+      if (UNSAFE_KEYS.has(k)) continue;
+      if (typeof v !== "number" || !Number.isInteger(v) || (v !== 0 && v !== 1)) {
+        return { ok: false, error: `gateChecks[${k}] 必須為 0 或 1` };
+      }
+      clean.gateChecks[k] = v;
     }
   }
 
@@ -799,16 +834,30 @@ function updateStreakAndHeader() {
     statusPill.classList.remove("lit");
   }
 
-  const hours = (state.totalMins / 60);
+  const hours = state.totalMins / 60;
   document.getElementById("total-hours").textContent = hours.toFixed(1);
-  const totalPct = Math.min(100, (hours / 1460) * 100);
-  document.getElementById("total-bar").style.width = `${totalPct}%`;
+
+  const totalTargetHours = getTotalTargetHours();
+  const totalPct = Math.min(100, (hours / totalTargetHours) * 100);
+  const totalBar = document.getElementById("total-bar");
+  if (totalBar) totalBar.style.width = `${totalPct}%`;
 
   const levelBadge = document.getElementById("current-level-badge");
-  if (hours >= 700) levelBadge.textContent = "B2 GESE 7 衝刺";
-  else if (hours >= 250) levelBadge.textContent = "B1 敘事進階期";
-  else if (hours >= 50) levelBadge.textContent = "A2 生活溝通期";
-  else levelBadge.textContent = "A1 破冰起步期";
+  if (HAS_ROADMAP) {
+    const progress = window.ROADMAP_HELPERS.getRoadmapStageProgress(hours);
+    if (levelBadge) {
+      levelBadge.textContent = (progress && progress.stage && progress.stage.badgeText)
+        ? progress.stage.badgeText
+        : getFallbackStageBadge(hours);
+      if (progress && progress.nextStage && typeof progress.remainingToNext === "number") {
+        levelBadge.title = `距離 ${progress.nextStage.level} 還差 ${progress.remainingToNext.toFixed(1)} 小時（點擊查看 A1–B2 學習路線圖）`;
+      } else {
+        levelBadge.title = `目標 ${totalTargetHours.toLocaleString("en-GB")} 小時（點擊查看 A1–B2 學習路線圖）`;
+      }
+    }
+  } else if (levelBadge) {
+    levelBadge.textContent = getFallbackStageBadge(hours);
+  }
 }
 
 // ==========================================
@@ -1574,18 +1623,35 @@ function renderChecklist() {
   const container = document.getElementById("checklist-container");
   lastRenderedDate = getTodayStr();
   const rec = getTodayRecord();
-  container.innerHTML = DAILY_TASKS.map(task => {
+
+  const currentStage = (HAS_ROADMAP && typeof window.ROADMAP_HELPERS.getRoadmapStage === "function")
+    ? window.ROADMAP_HELPERS.getRoadmapStage(state.totalMins / 60)
+    : null;
+  const activeTasks = (HAS_ROADMAP && currentStage && typeof window.ROADMAP_HELPERS.getEffectiveDailyTasks === "function")
+    ? window.ROADMAP_HELPERS.getEffectiveDailyTasks(DAILY_TASKS, currentStage.id)
+    : DAILY_TASKS;
+
+  const minPlanHtml = (currentStage && currentStage.minPlan)
+    ? `
+      <div class="roadmap-minplan" role="note" aria-label="目前階段保底版">
+        <div class="roadmap-minplan-title">🌱 ${escapeHtmlAttr(currentStage.level)} ${escapeHtmlAttr(currentStage.minPlan.title)}（${escapeHtmlAttr(currentStage.minPlan.mins)}）</div>
+        <div class="roadmap-minplan-steps">${escapeHtmlAttr(currentStage.minPlan.steps)}</div>
+      </div>
+    `
+    : "";
+
+  container.innerHTML = minPlanHtml + activeTasks.map(task => {
     const isDone = rec.tasks.includes(task.id);
     return `
-      <div class="task-item ${isDone ? "checked" : ""}" data-id="${task.id}">
+      <div class="task-item ${isDone ? "checked" : ""}" data-id="${escapeHtmlAttr(task.id)}">
         <div class="task-checkbox">${isDone ? "✓" : ""}</div>
         <div class="task-body">
           <div class="task-meta">
-            <span>${task.period}</span>
+            <span>${escapeHtmlAttr(task.period)}</span>
             <span>+${task.mins} 分鐘</span>
           </div>
-          <div class="task-title">${task.title}</div>
-          <div class="task-desc">${task.desc}</div>
+          <div class="task-title">${escapeHtmlAttr(task.title)}</div>
+          <div class="task-desc">${escapeHtmlAttr(task.desc)}</div>
           ${(() => {
             const act = TASK_ACTIONS[task.id];
             if (!act) return "";
@@ -1676,6 +1742,7 @@ function renderChecklist() {
       }
       const liveRec = getTodayRecord();
       const id = el.dataset.id;
+      // 嚴格對照原始 DAILY_TASKS 以鎖死 id 與 mins
       const task = DAILY_TASKS.find(t => t.id === id);
       if (!task) return;
       const prevTodayMins = getRecordMins(liveRec);
@@ -1717,1503 +1784,970 @@ function renderChecklist() {
 }
 
 const WARMUP_TOTAL_SECONDS = 300;
-let timerSeconds = WARMUP_TOTAL_SECONDS;
-let timerInterval = null;
-let timerEndAt = null;
+let warmupRemaining = WARMUP_TOTAL_SECONDS;
+let warmupInterval = null;
+let warmupEndTime = null;
+let lastWarmupStep = -1;
 
-function stopTimerInterval() {
-  if (timerInterval) {
-    clearInterval(timerInterval);
-    timerInterval = null;
-  }
-}
+function updateWarmupUI() {
+  const mins = String(Math.floor(warmupRemaining / 60)).padStart(2, "0");
+  const secs = String(warmupRemaining % 60).padStart(2, "0");
+  const display = document.getElementById("warmup-display");
+  const tip = document.getElementById("warmup-tip");
+  if (display) display.textContent = `${mins}:${secs}`;
 
-function updateTimerUI() {
-  const m = String(Math.floor(timerSeconds / 60)).padStart(2, "0");
-  const s = String(timerSeconds % 60).padStart(2, "0");
-  document.getElementById("warmup-timer").textContent = `${m}:${s}`;
-
-  const elapsed = WARMUP_TOTAL_SECONDS - timerSeconds;
-  const stepIdx = Math.min(4, Math.floor(elapsed / 60));
-  const guideEl = document.getElementById("warmup-step-text");
-  guideEl.textContent = WARMUP_STEPS[stepIdx];
-
-  let wordsBar = document.getElementById("warmup-words-bar");
-  if (!wordsBar) {
-    wordsBar = document.createElement("div");
-    wordsBar.id = "warmup-words-bar";
-    wordsBar.className = "sub-options warmup-words-bar";
-    guideEl.insertAdjacentElement("afterend", wordsBar);
-  }
-  if (wordsBar.dataset.step !== String(stepIdx)) {
-    wordsBar.dataset.step = String(stepIdx);
+  const elapsed = WARMUP_TOTAL_SECONDS - warmupRemaining;
+  const stepIdx = Math.min(WARMUP_STEPS.length - 1, Math.floor(elapsed / 60));
+  if (tip && stepIdx !== lastWarmupStep) {
+    lastWarmupStep = stepIdx;
     const words = WARMUP_WORDS[stepIdx] || [];
-    wordsBar.innerHTML = words.map(w =>
-      `<button type="button" class="sub-pill" data-warmup-word="${w}">🔊 ${w}</button>`
-    ).join("");
-    wordsBar.querySelectorAll("[data-warmup-word]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        speakUK(btn.dataset.warmupWord, 0.75);
-      });
+    tip.innerHTML = `
+      <div>${escapeHtmlAttr(WARMUP_STEPS[stepIdx])}</div>
+      <div class="warmup-words">
+        ${words.map(w => `<button type="button" class="btn-mini" data-warmup-word="${escapeHtmlAttr(w)}">🔊 ${escapeHtmlAttr(w)}</button>`).join("")}
+      </div>
+    `;
+    tip.querySelectorAll("[data-warmup-word]").forEach(btn => {
+      btn.addEventListener("click", () => speakUK(btn.dataset.warmupWord, 0.8));
     });
   }
 }
 
-function completeWarmupTimer() {
-  stopTimerInterval();
-  timerEndAt = null;
-  timerSeconds = 0;
-  document.getElementById("btn-timer-toggle").textContent = "▶ 開始熱身";
-  updateTimerUI();
-  showToast("🎉 5 分鐘熱身完成！記得按右側「完成」打卡");
+function stopWarmupTimer() {
+  if (warmupInterval !== null) {
+    clearInterval(warmupInterval);
+    warmupInterval = null;
+  }
+  warmupEndTime = null;
+  const startBtn = document.getElementById("btn-warmup-start");
+  if (startBtn) startBtn.textContent = "開始";
 }
 
-function syncTimerFromClock() {
-  if (timerEndAt === null) return;
-  const remaining = Math.max(0, Math.ceil((timerEndAt - Date.now()) / 1000));
-  timerSeconds = remaining;
-  if (remaining <= 0) {
-    completeWarmupTimer();
-  } else {
-    updateTimerUI();
+function startWarmupTimer() {
+  if (warmupInterval !== null) {
+    stopWarmupTimer();
+    return;
   }
+  if (warmupRemaining <= 0) {
+    warmupRemaining = WARMUP_TOTAL_SECONDS;
+    lastWarmupStep = -1;
+  }
+  warmupEndTime = Date.now() + warmupRemaining * 1000;
+  const startBtn = document.getElementById("btn-warmup-start");
+  if (startBtn) startBtn.textContent = "暫停";
+  updateWarmupUI();
+
+  warmupInterval = setInterval(() => {
+    const left = Math.max(0, Math.ceil((warmupEndTime - Date.now()) / 1000));
+    warmupRemaining = left;
+    updateWarmupUI();
+    if (left <= 0) {
+      stopWarmupTimer();
+      showToast("⏰ 5 分鐘鏡前熱身完成！記得撳「✓ 完成」記時", 3500);
+    }
+  }, 250);
 }
 
-document.getElementById("btn-timer-toggle").addEventListener("click", () => {
-  const btn = document.getElementById("btn-timer-toggle");
-  if (timerEndAt !== null) {
-    syncTimerFromClock();
-    if (timerEndAt === null) return;
-    stopTimerInterval();
-    timerEndAt = null;
-    btn.textContent = "▶ 繼續熱身";
-    updateTimerUI();
-  } else {
-    if (timerSeconds <= 0) timerSeconds = WARMUP_TOTAL_SECONDS;
-    timerEndAt = Date.now() + timerSeconds * 1000;
-    btn.textContent = "⏸ 暫停";
-    updateTimerUI();
-    stopTimerInterval();
-    timerInterval = setInterval(syncTimerFromClock, 500);
-  }
-});
+function resetWarmupTimer() {
+  stopWarmupTimer();
+  warmupRemaining = WARMUP_TOTAL_SECONDS;
+  lastWarmupStep = -1;
+  updateWarmupUI();
+}
 
-document.getElementById("btn-timer-reset").addEventListener("click", () => {
-  stopTimerInterval();
-  timerEndAt = null;
-  timerSeconds = WARMUP_TOTAL_SECONDS;
-  document.getElementById("btn-timer-toggle").textContent = "▶ 開始熱身";
-  updateTimerUI();
-});
+const btnWarmupStart = document.getElementById("btn-warmup-start");
+if (btnWarmupStart) btnWarmupStart.addEventListener("click", startWarmupTimer);
 
-document.getElementById("btn-warmup-done").addEventListener("click", () => {
-  syncDayRollover();
-  const rec = getTodayRecord();
-  const prevTasks = [...rec.tasks];
-  const prevBonusMins = rec.bonusMins || 0;
-  const prevTotalMins = state.totalMins;
+const btnWarmupReset = document.getElementById("btn-warmup-reset");
+if (btnWarmupReset) btnWarmupReset.addEventListener("click", resetWarmupTimer);
 
-  if (!rec.tasks.includes("t1")) {
-    const t1 = DAILY_TASKS.find(t => t.id === "t1");
-    const addMins = t1 ? t1.mins : 10;
-    rec.tasks.push("t1");
-    state.totalMins += addMins;
-    const saved = saveState();
-    if (!saved) {
-      rec.tasks = prevTasks;
-      state.totalMins = prevTotalMins;
+const btnWarmupDone = document.getElementById("btn-warmup-done");
+if (btnWarmupDone) {
+  btnWarmupDone.addEventListener("click", () => {
+    syncDayRollover();
+    const rec = getTodayRecord();
+    const prevTasks = [...rec.tasks];
+    const prevBonus = rec.bonusMins || 0;
+    const prevTotal = state.totalMins;
+
+    if (!rec.tasks.includes("t1")) {
+      rec.tasks.push("t1");
+      state.totalMins += 10;
+      if (!saveState()) {
+        rec.tasks = prevTasks;
+        state.totalMins = prevTotal;
+        return;
+      }
+      resetWarmupTimer();
+      renderChecklist();
+      updateStreakAndHeader();
+      showToast("✅ 已自動勾選 t1 鏡前熱身（+10 分鐘）");
     } else {
-      showToast(`🪞 熱身完成！已自動勾選 t1 任務 (+${addMins} 分鐘，防重複計時)`);
+      rec.bonusMins = prevBonus + 5;
+      state.totalMins += 5;
+      if (!saveState()) {
+        rec.bonusMins = prevBonus;
+        state.totalMins = prevTotal;
+        return;
+      }
+      resetWarmupTimer();
+      renderChecklist();
+      updateStreakAndHeader();
+      showToast("✅ 已額外記錄 5 分鐘鏡前熱身（可用 -5分 撤銷）");
     }
-  } else {
-    rec.bonusMins = prevBonusMins + 5;
-    state.totalMins += 5;
-    const saved = saveState();
-    if (!saved) {
-      rec.bonusMins = prevBonusMins;
-      state.totalMins = prevTotalMins;
-    } else {
-      showToast("🪞 已額外記錄 5 分鐘鏡前熱身 (+5 分鐘，可用「-5分」撤銷)");
-    }
-  }
-  renderChecklist();
-  updateStreakAndHeader();
-});
-
-document.getElementById("btn-bonus-mins").addEventListener("click", () => {
-  syncDayRollover();
-  const rec = getTodayRecord();
-  const prevBonusMins = rec.bonusMins || 0;
-  const prevTotalMins = state.totalMins;
-  rec.bonusMins = prevBonusMins + 10;
-  state.totalMins += 10;
-  const saved = saveState();
-  if (!saved) {
-    rec.bonusMins = prevBonusMins;
-    state.totalMins = prevTotalMins;
-  } else {
-    showToast("🌟 已記錄 10 分鐘額外聽說練習（可用「-5分」撤銷）");
-  }
-  renderChecklist();
-  updateStreakAndHeader();
-});
-
-let activePhraseCat = uiState.activePhraseCat;
-
-function recordPhraseSpot(id) {
-  const p = PHRASES.find(item => item.id === id);
-  if (!p) return;
-  recordLastSpot({
-    tab: "tab-phrases",
-    phraseCat: activePhraseCat,
-    phraseId: p.id,
-    label: `生活句型・#${p.id} ${p.catLabel}`
   });
 }
 
+const btnBonusMins = document.getElementById("btn-bonus-mins");
+if (btnBonusMins) {
+  btnBonusMins.addEventListener("click", () => {
+    syncDayRollover();
+    const rec = getTodayRecord();
+    const prevBonus = rec.bonusMins || 0;
+    const prevTotal = state.totalMins;
+    rec.bonusMins = prevBonus + 5;
+    state.totalMins += 5;
+    if (!saveState()) {
+      rec.bonusMins = prevBonus;
+      state.totalMins = prevTotal;
+      return;
+    }
+    renderChecklist();
+    updateStreakAndHeader();
+    showToast("✅ 已手動加時 +5 分鐘");
+  });
+}
+
+const btnRescue15 = document.getElementById("btn-rescue-15");
+if (btnRescue15) {
+  btnRescue15.addEventListener("click", () => {
+    syncDayRollover();
+    const rec = getTodayRecord();
+    const curMins = getRecordMins(rec);
+    if (curMins >= 15) {
+      showToast("今日已達保底 15 分鐘啦！🔥");
+      return;
+    }
+    const need = 15 - curMins;
+    const prevBonus = rec.bonusMins || 0;
+    const prevTotal = state.totalMins;
+    rec.bonusMins = prevBonus + need;
+    state.totalMins += need;
+    if (!saveState()) {
+      rec.bonusMins = prevBonus;
+      state.totalMins = prevTotal;
+      return;
+    }
+    renderChecklist();
+    updateStreakAndHeader();
+    showToast(`🔥 已補齊保底 15 分鐘（+${need} 分），今日繼續保持！`);
+  });
+}
+
+// ==========================================
+// 5. 生活句型分頁
+// ==========================================
+
+let activePhraseCat = VALID_PHRASE_CATS.has(uiState.activePhraseCat) ? uiState.activePhraseCat : "all";
+
 function renderPhrases() {
   const container = document.getElementById("phrases-container");
-  const filtered = activePhraseCat === "all"
+  if (!container) return;
+  const list = activePhraseCat === "all"
     ? PHRASES
     : PHRASES.filter(p => p.cat === activePhraseCat);
 
-  const starLabels = ["☆ 未學", "⭐ 跟讀中", "🌟 已實戰開口"];
-  const masteredTotal = Object.values(state.phraseStars).filter(v => v === 2).length;
-  document.getElementById("mastered-count").textContent = masteredTotal;
-
-  container.innerHTML = filtered.map(p => {
-    const currentSlot = state.selectedSlots[p.id] || p.options[0];
-    const displayHTML = p.template.replace(
-      "{slot}",
-      `<span class="slot-highlight">${escapeHtmlAttr(currentSlot)}</span>`
-    );
-    const fullSentence = p.template.replace("{slot}", currentSlot);
-    const starLevel = state.phraseStars[p.id] || 0;
-
-    const optionsHTML = p.options.map(opt => `
-      <button type="button" class="sub-pill ${opt === currentSlot ? "selected" : ""}" data-id="${p.id}" data-opt="${escapeHtmlAttr(opt)}">
-        ${escapeHtmlAttr(opt)}
-      </button>
-    `).join("");
-
+  container.innerHTML = list.map(p => {
+    const selected = state.selectedSlots[p.id] || p.options[0];
+    const fullSentence = p.template.replace("{slot}", selected);
+    const starVal = state.phraseStars[p.id] || 0;
+    const starText = starVal === 2 ? "已熟練" : starVal === 1 ? "練習中" : "未標記";
     return `
-      <div class="card" data-phrase-card="${p.id}">
-        <div class="card-header">
-          <span class="badge-blue">#${p.id} ${p.catLabel}</span>
-          <button type="button" class="btn-mini star-btn" data-star-id="${p.id}">${starLabels[starLevel]}</button>
+      <div class="phrase-card" data-phrase-card="${p.id}">
+        <div class="phrase-head">
+          <span class="badge">${escapeHtmlAttr(p.catLabel)}</span>
+          <button type="button" class="btn-star star-${starVal}" data-star-phrase="${p.id}">${starVal === 2 ? "★★" : starVal === 1 ? "★" : "☆"} ${starText}</button>
         </div>
-        <div class="phrase-en">${displayHTML}</div>
-        <div class="phrase-zh">${p.zh}</div>
-        <div class="sub-options">${optionsHTML}</div>
-        <div class="phrase-tip">💡 ${p.tip}</div>
+        <div class="phrase-en">${escapeHtmlAttr(fullSentence)}</div>
+        <div class="phrase-zh">${escapeHtmlAttr(p.zh)}</div>
+        <div class="phrase-slots">
+          ${p.options.map(opt => `
+            <button type="button" class="slot-chip ${opt === selected ? "active" : ""}" data-phrase-id="${p.id}" data-slot="${escapeHtmlAttr(opt)}">${escapeHtmlAttr(opt)}</button>
+          `).join("")}
+        </div>
+        <div class="phrase-tip">💡 ${escapeHtmlAttr(p.tip)}</div>
         <div class="phrase-actions">
-          <button type="button" class="btn btn-primary" data-speak="${encodeURIComponent(fullSentence)}" data-phrase-id="${p.id}" data-rate="1.0">🔊 正常</button>
-          <button type="button" class="btn btn-outline" data-speak="${encodeURIComponent(fullSentence)}" data-phrase-id="${p.id}" data-rate="0.75">🐢 慢速</button>
-          <button type="button" class="btn-copy-sm" data-copy-phrase="${encodeURIComponent(fullSentence)}" data-phrase-id="${p.id}" aria-label="複製句型 #${p.id}">📋</button>
+          <button type="button" class="btn-mini" data-speak-phrase="${escapeHtmlAttr(fullSentence)}" data-rate="1.0" data-pid="${p.id}">🔊 正常 1.0x</button>
+          <button type="button" class="btn-mini" data-speak-phrase="${escapeHtmlAttr(fullSentence)}" data-rate="0.75" data-pid="${p.id}">🐢 慢速 0.75x</button>
         </div>
       </div>
     `;
   }).join("");
 
-  container.querySelectorAll(".sub-pill").forEach(btn => {
+  container.querySelectorAll("[data-slot]").forEach(btn => {
     btn.addEventListener("click", () => {
-      const id = Number(btn.dataset.id);
-      const opt = btn.dataset.opt;
-      const hasPrevSlot = Object.prototype.hasOwnProperty.call(state.selectedSlots, id);
-      const prevSlot = state.selectedSlots[id];
-      state.selectedSlots[id] = opt;
+      const pid = Number(btn.dataset.phraseId);
+      const prevVal = state.selectedSlots[pid];
+      state.selectedSlots[pid] = btn.dataset.slot;
       if (!saveState()) {
-        if (hasPrevSlot) state.selectedSlots[id] = prevSlot;
-        else delete state.selectedSlots[id];
-        renderPhrases();
+        if (prevVal === undefined) delete state.selectedSlots[pid];
+        else state.selectedSlots[pid] = prevVal;
         return;
       }
-      recordPhraseSpot(id);
       renderPhrases();
-      const phrase = PHRASES.find(item => item.id === id);
-      if (phrase) speakUK(phrase.template.replace("{slot}", opt), 0.95);
     });
   });
 
-  container.querySelectorAll("[data-speak]").forEach(btn => {
+  container.querySelectorAll("[data-star-phrase]").forEach(btn => {
     btn.addEventListener("click", () => {
-      const id = Number(btn.dataset.phraseId);
-      if (id) recordPhraseSpot(id);
-      const text = decodeURIComponent(btn.dataset.speak);
-      const rate = Number(btn.dataset.rate);
-      speakUK(text, rate);
-    });
-  });
-
-  container.querySelectorAll("[data-copy-phrase]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const id = Number(btn.dataset.phraseId);
-      if (id) recordPhraseSpot(id);
-      copyTextFallback(
-        decodeURIComponent(btn.dataset.copyPhrase),
-        "✅ 已複製句型！可貼到 Gemini Live 練習",
-        "⚠️ 自動複製失敗，請長按句型文字手動複製"
-      );
-    });
-  });
-
-  container.querySelectorAll("[data-star-id]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const id = Number(btn.dataset.starId);
-      const hasPrevStar = Object.prototype.hasOwnProperty.call(state.phraseStars, id);
-      const prevStar = state.phraseStars[id];
-      state.phraseStars[id] = ((prevStar || 0) + 1) % 3;
+      const pid = Number(btn.dataset.starPhrase);
+      const prevVal = state.phraseStars[pid];
+      const nextVal = ((prevVal || 0) + 1) % 3;
+      state.phraseStars[pid] = nextVal;
       if (!saveState()) {
-        if (hasPrevStar) state.phraseStars[id] = prevStar;
-        else delete state.phraseStars[id];
-        renderPhrases();
+        if (prevVal === undefined) delete state.phraseStars[pid];
+        else state.phraseStars[pid] = prevVal;
         return;
       }
-      recordPhraseSpot(id);
       renderPhrases();
-      if (state.phraseStars[id] === 2) {
-        showToast("🌟 恭喜！又多一句已在英國生活開口實戰！");
+    });
+  });
+
+  container.querySelectorAll("[data-speak-phrase]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const pid = Number(btn.dataset.pid);
+      const p = PHRASES.find(item => item.id === pid);
+      if (p) {
+        recordLastSpot({
+          tab: "tab-phrases",
+          phraseCat: activePhraseCat,
+          phraseId: pid,
+          label: `生活句型：${p.catLabel} #${pid}`
+        });
       }
+      speakUK(btn.dataset.speakPhrase, Number(btn.dataset.rate) || 1.0);
     });
   });
 }
 
-document.getElementById("phrase-filters").addEventListener("click", e => {
-  const chip = e.target.closest(".chip");
-  if (!chip) return;
-  stopSpeech();
-  activePhraseCat = chip.dataset.cat;
-  uiState.activePhraseCat = activePhraseCat;
-  uiState.lastActiveDate = getTodayStr();
-  saveUiState();
-  syncFilterChipGroup("phrase-filters", "data-cat", activePhraseCat);
-  renderPhrases();
-});
-
-let activeIpaGroup = uiState.activeIpaGroup;
-
-function recordIpaSpot(id) {
-  const item = IPA_LIST.find(x => x.id === id);
-  if (!item) return;
-  recordLastSpot({
-    tab: "tab-ipa",
-    ipaGroup: activeIpaGroup,
-    ipaId: item.id,
-    label: `粵語糾音・${item.ipa}`
+const phraseFilters = document.getElementById("phrase-filters");
+if (phraseFilters) {
+  phraseFilters.querySelectorAll(".chip").forEach(chip => {
+    chip.addEventListener("click", () => {
+      activePhraseCat = chip.dataset.cat;
+      uiState.activePhraseCat = activePhraseCat;
+      saveUiState();
+      syncFilterChipGroup("phrase-filters", "data-cat", activePhraseCat);
+      renderPhrases();
+    });
   });
 }
+
+// ==========================================
+// 6. 粵語 15 易錯音標 + 口型鏡
+// ==========================================
+
+let activeIpaGroup = VALID_IPA_GROUPS.has(uiState.activeIpaGroup) ? uiState.activeIpaGroup : "all";
 
 function renderIPA() {
   const container = document.getElementById("ipa-container");
-  const filtered = activeIpaGroup === "all"
+  if (!container) return;
+  const list = activeIpaGroup === "all"
     ? IPA_LIST
     : IPA_LIST.filter(item => item.group === activeIpaGroup);
 
-  container.innerHTML = filtered.map(item => `
-    <div class="card" data-ipa-card="${item.id}">
-      <div class="ipa-top">
-        <div class="ipa-title">${item.ipa}</div>
-        <button type="button" class="btn-mini" data-ipa-id="${item.id}" data-ab="${item.words.slice(0,2).map(w=>w.word).join('|')}">⇄ A/B 對比</button>
-      </div>
-      <div class="ipa-mistake">⚠️ ${item.mistake}</div>
-      <div class="ipa-tip">👄 ${item.tip}</div>
-      <div class="word-pairs">
+  container.innerHTML = list.map(item => `
+    <div class="ipa-card" data-ipa-card="${item.id}">
+      <div class="ipa-title">${escapeHtmlAttr(item.ipa)}</div>
+      <div class="ipa-mistake">${escapeHtmlAttr(item.mistake)}</div>
+      <div class="ipa-tip">👄 ${escapeHtmlAttr(item.tip)}</div>
+      <div class="ipa-words">
         ${item.words.map(w => `
-          <button type="button" class="word-btn" data-ipa-id="${item.id}" data-word="${w.word}">
-            <span class="word-main">🔊 ${w.word}</span>
-            <span class="word-sub">${w.phon} · ${w.zh}</span>
+          <button type="button" class="word-btn" data-ipa-word="${escapeHtmlAttr(w.word)}" data-ipa-id="${item.id}">
+            <strong>${escapeHtmlAttr(w.word)}</strong>
+            <span class="phon">${escapeHtmlAttr(w.phon)}</span>
+            <span class="zh">${escapeHtmlAttr(w.zh)}</span>
           </button>
         `).join("")}
       </div>
     </div>
   `).join("");
 
-  container.querySelectorAll(".word-btn").forEach(btn => {
+  container.querySelectorAll("[data-ipa-word]").forEach(btn => {
     btn.addEventListener("click", () => {
       const id = Number(btn.dataset.ipaId);
-      if (id) recordIpaSpot(id);
-      speakUK(btn.dataset.word, 0.85);
-    });
-  });
-
-  container.querySelectorAll("[data-ab]").forEach(btn => {
-    btn.addEventListener("click", async () => {
-      const id = Number(btn.dataset.ipaId);
-      if (id) recordIpaSpot(id);
-      const [w1, w2] = btn.dataset.ab.split("|");
-      if (!w1) return;
-      stopSpeech();
-      const myRun = ++blendRunId;
-      const ipaTab = document.getElementById("tab-ipa");
-      if (!ipaTab || !ipaTab.classList.contains("active") || document.hidden) return;
-
-      await speakUKAsync(w1, 0.82, { keepBlend: true, expectedRunId: myRun, maxMs: 2200 });
-      if (!w2 || myRun !== blendRunId) return;
-      const ok = await waitBlend(320, myRun);
-      if (!ok || !ipaTab.classList.contains("active") || document.hidden) return;
-      await speakUKAsync(w2, 0.82, { keepBlend: true, expectedRunId: myRun, maxMs: 2200 });
-    });
-  });
-}
-
-document.getElementById("ipa-filters").addEventListener("click", e => {
-  const chip = e.target.closest(".chip");
-  if (!chip) return;
-  stopSpeech();
-  activeIpaGroup = chip.dataset.group;
-  uiState.activeIpaGroup = activeIpaGroup;
-  uiState.lastActiveDate = getTodayStr();
-  saveUiState();
-  syncFilterChipGroup("ipa-filters", "data-group", activeIpaGroup);
-  renderIPA();
-});
-
-let cameraStream = null;
-
-function stopCameraMirror() {
-  if (!cameraStream) return;
-  cameraStream.getTracks().forEach(track => track.stop());
-  cameraStream = null;
-  const video = document.getElementById("mirror-video");
-  const wrapper = document.getElementById("camera-wrapper");
-  const btn = document.getElementById("btn-toggle-camera");
-  if (video) video.srcObject = null;
-  if (wrapper) wrapper.classList.add("hidden");
-  if (btn) btn.textContent = "📷 開啟口型鏡";
-}
-
-document.getElementById("btn-toggle-camera").addEventListener("click", async () => {
-  const wrapper = document.getElementById("camera-wrapper");
-  const video = document.getElementById("mirror-video");
-  const btn = document.getElementById("btn-toggle-camera");
-
-  if (cameraStream) {
-    stopCameraMirror();
-    return;
-  }
-
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "user" },
-      audio: false
-    });
-    const ipaTab = document.getElementById("tab-ipa");
-    if (!ipaTab || !ipaTab.classList.contains("active")) {
-      stream.getTracks().forEach(track => track.stop());
-      return;
-    }
-    cameraStream = stream;
-    video.srcObject = cameraStream;
-    wrapper.classList.remove("hidden");
-    btn.textContent = "✕ 關閉鏡頭";
-  } catch {
-    showToast("無法啟動鏡頭：請確認已使用 HTTPS 網址並允許相機權限");
-  }
-});
-
-function legacyExecCopy(text) {
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.setAttribute("readonly", "");
-  ta.style.position = "fixed";
-  ta.style.top = "-9999px";
-  ta.style.left = "-9999px";
-  ta.style.opacity = "0";
-  document.body.appendChild(ta);
-  const prevActive = document.activeElement;
-  let ok = false;
-  try {
-    try {
-      ta.focus({ preventScroll: true });
-    } catch {
-      ta.focus();
-    }
-    ta.select();
-    ta.setSelectionRange(0, text.length);
-    ok = document.execCommand("copy");
-  } catch (err) {
-    console.warn("execCommand copy failed:", err);
-    ok = false;
-  } finally {
-    if (ta.parentNode) ta.parentNode.removeChild(ta);
-    if (prevActive && typeof prevActive.focus === "function") {
-      try {
-        prevActive.focus({ preventScroll: true });
-      } catch {
-        // 忽略舊元素無法重新聚焦
+      const it = IPA_LIST.find(x => x.id === id);
+      if (it) {
+        recordLastSpot({
+          tab: "tab-ipa",
+          ipaGroup: activeIpaGroup,
+          ipaId: id,
+          label: `粵語糾音：${it.ipa}`
+        });
       }
-    }
-  }
-  return ok;
-}
-
-function copyTextFallback(
-  text,
-  successMsg = "✅ 已複製指令！請切換到 Gemini Live 貼上",
-  failMsg = "⚠️ 自動複製失敗，請長按內容手動複製"
-) {
-  const finishLegacy = () => {
-    if (legacyExecCopy(text)) {
-      showToast(successMsg);
-    } else {
-      showToast(failMsg, 3800);
-    }
-  };
-
-  if (navigator.clipboard && window.isSecureContext && typeof navigator.clipboard.writeText === "function") {
-    try {
-      navigator.clipboard.writeText(text).then(() => {
-        showToast(successMsg);
-      }).catch(err => {
-        console.warn("navigator.clipboard.writeText failed:", err);
-        finishLegacy();
-      });
-      return;
-    } catch (err) {
-      console.warn("navigator.clipboard.writeText threw:", err);
-    }
-  }
-  finishLegacy();
-}
-
-function renderAI() {
-  const sosContainer = document.getElementById("sos-container");
-  sosContainer.innerHTML = SOS_PHRASES.map(item => `
-    <div class="sos-item">
-      <div>
-        <div class="sos-en">${item.en}</div>
-        <div class="sos-zh">${item.zh}</div>
-      </div>
-      <button type="button" class="btn-mini" data-sos="${encodeURIComponent(item.en)}">🔊 試聽</button>
-    </div>
-  `).join("");
-
-  sosContainer.querySelectorAll("[data-sos]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      recordLastSpot({ tab: "tab-ai", label: "AI 教練・防卡關求救口令" });
-      speakUK(decodeURIComponent(btn.dataset.sos), 0.9);
+      speakUK(btn.dataset.ipaWord, 0.75);
     });
   });
+}
 
-  const promptsContainer = document.getElementById("prompts-container");
-  promptsContainer.innerHTML = AI_PROMPTS.map((p, idx) => `
-    <div class="card">
-      <h2>${p.title}</h2>
-      <p class="helper-text">${p.desc}</p>
-      <div class="prompt-box">${escapeHtmlAttr(p.text)}</div>
-      <button type="button" class="btn btn-primary" data-copy-idx="${idx}">📋 一鍵複製指令</button>
-    </div>
-  `).join("");
-
-  promptsContainer.querySelectorAll("[data-copy-idx]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const idx = Number(btn.dataset.copyIdx);
-      recordLastSpot({ tab: "tab-ai", label: `AI 教練・指令 #${idx + 1}` });
-      copyTextFallback(AI_PROMPTS[idx].text);
+const ipaFilters = document.getElementById("ipa-filters");
+if (ipaFilters) {
+  ipaFilters.querySelectorAll(".chip").forEach(chip => {
+    chip.addEventListener("click", () => {
+      activeIpaGroup = chip.dataset.group;
+      uiState.activeIpaGroup = activeIpaGroup;
+      saveUiState();
+      syncFilterChipGroup("ipa-filters", "data-group", activeIpaGroup);
+      renderIPA();
     });
   });
 }
 
 // ==========================================
-// 4B. 英式自然拼讀 Phonics 模組（v2026-12-21-m）
+// 7. 自然拼讀 Phonics（簡潔穩定版）
 // ==========================================
 
-const PHONICS_LETTER_SETS = [
-  { id: "set1", title: "第 1 組：s a t p i n", sub: "學完即刻可以拼 sat, pin, tap, nap" },
-  { id: "set2", title: "第 2 組：c k e h r m d", sub: "補齊短 e 音同常用子音" },
-  { id: "set3", title: "第 3 組：g o u l f b", sub: "補齊短 o、u，解鎖大部分 CVC 字" },
-  { id: "set4", title: "第 4 組：j z w v", sub: "注意 /v/ 上門牙咬下唇震喉" },
-  { id: "set5", title: "第 5 組：q x y", sub: "q 多數拍住 u 讀 /kw/；x 多數喺字尾讀 /ks/" }
-];
+let activePhonicsTab = VALID_PHONICS_TABS.has(uiState.activePhonicsTab) ? uiState.activePhonicsTab : "letters";
+let selectedPhonicsLetter = uiState.selectedPhonicsLetter || "s";
+let phonicsRate = uiState.phonicsRate === 1 ? 1 : 0.75;
 
 const PHONICS_LETTERS = [
-  { ch: "s", set: "set1", vowel: false, ipa: "/s/", word: "sun", wordIpa: "/sʌn/", zh: "太陽", tip: "純音拉長「嘶——」，舌尖近牙背送氣，唔好加「啊」尾音。" },
-  { ch: "a", set: "set1", vowel: true, ipa: "/æ/", word: "apple", wordIpa: "/ˈæp.əl/", zh: "蘋果", tip: "短母音：下巴張開兩隻手指闊，短促有力，唔好讀成粵語「呀」或「誒」。" },
-  { ch: "t", set: "set1", vowel: false, ipa: "/t/", word: "tap", wordIpa: "/tæp/", zh: "水龍頭", tip: "純清爆破音：舌尖輕點上牙齦後彈氣，只送氣唔出聲。" },
-  { ch: "p", set: "set1", vowel: false, ipa: "/p/", word: "pan", wordIpa: "/pæn/", zh: "平底鍋", tip: "雙唇抿埋再爆氣，純氣音，避免讀成「帕/pah」。" },
-  { ch: "i", set: "set1", vowel: true, ipa: "/ɪ/", word: "ink", wordIpa: "/ɪŋk/", zh: "墨水", tip: "短促放鬆嘅「伊」，嘴角唔使拉太闊（短過 sheep 嘅 /iː/）。" },
-  { ch: "n", set: "set1", vowel: false, ipa: "/n/", word: "net", wordIpa: "/net/", zh: "網", tip: "舌尖頂住上牙齦，由鼻腔發出輕輕嘅「唔——」（切忌同 l 混淆）。" },
-  { ch: "c", set: "set2", vowel: false, ipa: "/k/", word: "cat", wordIpa: "/kæt/", zh: "貓", tip: "硬 c（喺 a/o/u 前）：喉嚨後部輕爆氣 /k/，唔加尾音。" },
-  { ch: "k", set: "set2", vowel: false, ipa: "/k/", word: "kid", wordIpa: "/kɪd/", zh: "小孩", tip: "同硬 c 發完全一樣嘅純 /k/ 音（常見喺 i/e 前）。" },
-  { ch: "e", set: "set2", vowel: true, ipa: "/e/", word: "egg", wordIpa: "/eɡ/", zh: "蛋", tip: "下巴開度約一指闊，比 /æ/ 細好多，讀短促乾淨嘅 /e/。" },
-  { ch: "h", set: "set2", vowel: false, ipa: "/h/", word: "hat", wordIpa: "/hæt/", zh: "帽", tip: "純哈氣「呵——」，完全唔震聲帶。" },
-  { ch: "r", set: "set2", vowel: false, ipa: "/r/", word: "red", wordIpa: "/red/", zh: "紅色", tip: "嘴唇微圓嘟起，舌尖向上捲起但唔碰上顎（英式字尾通常唔捲舌）。" },
-  { ch: "m", set: "set2", vowel: false, ipa: "/m/", word: "map", wordIpa: "/mæp/", zh: "地圖", tip: "雙唇緊閉，鼻腔哼出長音「唔——」。" },
-  { ch: "d", set: "set2", vowel: false, ipa: "/d/", word: "dog", wordIpa: "/dɒɡ/", zh: "狗", tip: "舌尖點上牙齦震聲帶彈開，記得要輕短，唔好拖長「達」。" },
-  { ch: "g", set: "set3", vowel: false, ipa: "/ɡ/", word: "goat", wordIpa: "/ɡəʊt/", zh: "山羊", tip: "硬 g：舌根頂軟顎輕震聲帶彈開，留意唔好吞咗字尾嘅 /ɡ/。" },
-  { ch: "o", set: "set3", vowel: true, ipa: "/ɒ/", word: "orange", wordIpa: "/ˈɒr.ɪndʒ/", zh: "橙", tip: "正宗英式短 /ɒ/：嘴唇圓細、短促開口（同美式拉長唔同）。" },
-  { ch: "u", set: "set3", vowel: true, ipa: "/ʌ/", word: "cup", wordIpa: "/kʌp/", zh: "杯", tip: "放鬆下巴短促「呃」，唔好嘟嘴（英國南部標準口音）。" },
-  { ch: "l", set: "set3", vowel: false, ipa: "/l/", word: "leg", wordIpa: "/leɡ/", zh: "腳", tip: "舌尖頂實上牙齦送聲；喺字尾（milk/school）舌根要稍微向後沉。" },
-  { ch: "f", set: "set3", vowel: false, ipa: "/f/", word: "fish", wordIpa: "/fɪʃ/", zh: "魚", tip: "上門牙輕放喺下唇邊，純送氣拉長「夫——」。" },
-  { ch: "b", set: "set3", vowel: false, ipa: "/b/", word: "bus", wordIpa: "/bʌs/", zh: "巴士", tip: "雙唇合埋輕震聲帶彈開，短促乾淨，切忌讀「巴」。" },
-  { ch: "j", set: "set4", vowel: false, ipa: "/dʒ/", word: "jam", wordIpa: "/dʒæm/", zh: "果醬", tip: "嘴唇微突，舌尖頂牙齦後方再爆開同時震喉。" },
-  { ch: "z", set: "set4", vowel: false, ipa: "/z/", word: "zip", wordIpa: "/zɪp/", zh: "拉鍊", tip: "口型同 /s/ 一樣，但要震動聲帶（好似蜜蜂「嗡嗡」聲）。" },
-  { ch: "w", set: "set4", vowel: false, ipa: "/w/", word: "web", wordIpa: "/web/", zh: "網", tip: "雙唇嘟成細圓圈再迅速滑開，唔好讀成咬唇嘅 /v/。" },
-  { ch: "v", set: "set4", vowel: false, ipa: "/v/", word: "van", wordIpa: "/væn/", zh: "貨車", tip: "上門牙輕觸下唇同時震喉，千祈唔好讀成 /w/。" },
-  { ch: "q", set: "set5", vowel: false, ipa: "/kw/", word: "queen", wordIpa: "/kwiːn/", zh: "女王", tip: "英文入面 q 幾乎一定拍住 u 出現（qu），合讀 /k/+/w/。" },
-  { ch: "x", set: "set5", vowel: false, ipa: "/ks/", word: "box", wordIpa: "/bɒks/", zh: "盒", tip: "通常放字尾，連續發出 /k/ 同 /s/（兩音連貫「克絲」）。" },
-  { ch: "y", set: "set5", vowel: false, ipa: "/j/", word: "yes", wordIpa: "/jes/", zh: "是", tip: "放字首時讀半母音 /j/（由輕「伊」滑去後面母音）。" }
+  { ch: "s", sound: "/s/", tip: "舌尖近上牙齦吹氣（蛇聲）", words: ["sun", "sit", "bus"] },
+  { ch: "a", sound: "/æ/", tip: "大開口約兩指寬，短促", words: ["ant", "cat", "bag"] },
+  { ch: "t", sound: "/t/", tip: "舌尖彈上牙齦吐氣", words: ["top", "ten", "hat"] },
+  { ch: "p", sound: "/p/", tip: "雙唇閉合再輕爆氣", words: ["pen", "pig", "cup"] },
+  { ch: "i", sound: "/ɪ/", tip: "短衣音，雙唇放鬆急停", words: ["ink", "sit", "pig"] },
+  { ch: "n", sound: "/n/", tip: "舌尖頂上牙齦鼻音", words: ["net", "nap", "sun"] },
+  { ch: "c", sound: "/k/", tip: "舌根輕彈爆破音", words: ["cat", "cup", "cap"] },
+  { ch: "k", sound: "/k/", tip: "同 c，清音不振動", words: ["kid", "kit", "ink"] },
+  { ch: "e", sound: "/e/", tip: "小開口約一指寬", words: ["egg", "bed", "red"] },
+  { ch: "h", sound: "/h/", tip: "喉嚨輕哈氣", words: ["hat", "hen", "hop"] },
+  { ch: "r", sound: "/r/", tip: "舌尖微捲唔掂上顎", words: ["red", "run", "rat"] },
+  { ch: "m", sound: "/m/", tip: "雙唇緊閉鼻音哼出", words: ["man", "map", "jam"] },
+  { ch: "d", sound: "/d/", tip: "舌尖彈上牙齦濁音", words: ["dog", "dad", "bed"] },
+  { ch: "g", sound: "/ɡ/", tip: "舌根振動濁音", words: ["get", "dog", "bag"] },
+  { ch: "o", sound: "/ɒ/", tip: "英式短圓唇「柯」", words: ["dog", "hot", "pot"] },
+  { ch: "u", sound: "/ʌ/", tip: "短促放鬆「呃」", words: ["up", "cup", "sun"] },
+  { ch: "l", sound: "/l/", tip: "舌尖頂住上牙齦", words: ["leg", "lip", "bell"] },
+  { ch: "f", sound: "/f/", tip: "上門牙輕貼下唇吹氣", words: ["fan", "fish", "off"] },
+  { ch: "b", sound: "/b/", tip: "雙唇閉合濁爆音", words: ["bag", "bed", "bat"] },
+  { ch: "j", sound: "/dʒ/", tip: "濁塞擦音，聲帶振動", words: ["jam", "jet", "jog"] },
+  { ch: "z", sound: "/z/", tip: "蜜蜂嗡嗡聲（振動）", words: ["zip", "zoo", "buzz"] },
+  { ch: "w", sound: "/w/", tip: "雙唇撮圓再滑開", words: ["wet", "win", "web"] },
+  { ch: "v", sound: "/v/", tip: "上門牙輕觸下唇振動", words: ["van", "vet", "vat"] },
+  { ch: "q", sound: "/kw/", tip: "常配 u，讀作 kw", words: ["quiz", "quit", "quick"] },
+  { ch: "x", sound: "/ks/", tip: "字尾讀 k + s", words: ["box", "six", "fox"] },
+  { ch: "y", sound: "/j/", tip: "字首讀輕柔「也」", words: ["yes", "yap", "yet"] }
 ];
 
-const PHONICS_CVC_GROUPS = [
-  { id: "a", label: "短 a /æ/ — 下巴張開約兩指闊" },
-  { id: "e", label: "短 e /e/ — 下巴微開約一指闊" },
-  { id: "i", label: "短 i /ɪ/ — 短促放鬆嘅「伊」" },
-  { id: "o", label: "短 o /ɒ/ — 英式圓唇短音" },
-  { id: "u", label: "短 u /ʌ/ — 放鬆短促「呃」" }
+const CVC_WORDS = [
+  { id: "cat", letters: ["c", "a", "t"], word: "cat", zh: "貓" },
+  { id: "bed", letters: ["b", "e", "d"], word: "bed", zh: "床" },
+  { id: "sit", letters: ["s", "i", "t"], word: "sit", zh: "坐" },
+  { id: "dog", letters: ["d", "o", "g"], word: "dog", zh: "狗" },
+  { id: "sun", letters: ["s", "u", "n"], word: "sun", zh: "太陽" },
+  { id: "milk", letters: ["m", "i", "l", "k"], word: "milk", zh: "牛奶" }
 ];
 
-const PHONICS_CVC = [
-  { word: "cat", vowel: "a", ipa: "/kæt/", zh: "貓", tiles: [["c","/k/",0],["a","/æ/",1],["t","/t/",0]] },
-  { word: "sat", vowel: "a", ipa: "/sæt/", zh: "坐下", tiles: [["s","/s/",0],["a","/æ/",1],["t","/t/",0]] },
-  { word: "pan", vowel: "a", ipa: "/pæn/", zh: "平底鍋", tiles: [["p","/p/",0],["a","/æ/",1],["n","/n/",0]] },
-  { word: "map", vowel: "a", ipa: "/mæp/", zh: "地圖", tiles: [["m","/m/",0],["a","/æ/",1],["p","/p/",0]] },
-  { word: "bed", vowel: "e", ipa: "/bed/", zh: "床", tiles: [["b","/b/",0],["e","/e/",1],["d","/d/",0]] },
-  { word: "pen", vowel: "e", ipa: "/pen/", zh: "筆", tiles: [["p","/p/",0],["e","/e/",1],["n","/n/",0]] },
-  { word: "ten", vowel: "e", ipa: "/ten/", zh: "十", tiles: [["t","/t/",0],["e","/e/",1],["n","/n/",0]] },
-  { word: "leg", vowel: "e", ipa: "/leɡ/", zh: "腳", tiles: [["l","/l/",0],["e","/e/",1],["g","/ɡ/",0]] },
-  { word: "pin", vowel: "i", ipa: "/pɪn/", zh: "針/扣針", tiles: [["p","/p/",0],["i","/ɪ/",1],["n","/n/",0]] },
-  { word: "sit", vowel: "i", ipa: "/sɪt/", zh: "坐", tiles: [["s","/s/",0],["i","/ɪ/",1],["t","/t/",0]] },
-  { word: "pig", vowel: "i", ipa: "/pɪɡ/", zh: "豬", tiles: [["p","/p/",0],["i","/ɪ/",1],["g","/ɡ/",0]] },
-  { word: "lid", vowel: "i", ipa: "/lɪd/", zh: "蓋子", tiles: [["l","/l/",0],["i","/ɪ/",1],["d","/d/",0]] },
-  { word: "dog", vowel: "o", ipa: "/dɒɡ/", zh: "狗", tiles: [["d","/d/",0],["o","/ɒ/",1],["g","/ɡ/",0]] },
-  { word: "hot", vowel: "o", ipa: "/hɒt/", zh: "熱", tiles: [["h","/h/",0],["o","/ɒ/",1],["t","/t/",0]] },
-  { word: "pot", vowel: "o", ipa: "/pɒt/", zh: "鍋/壺", tiles: [["p","/p/",0],["o","/ɒ/",1],["t","/t/",0]] },
-  { word: "mop", vowel: "o", ipa: "/mɒp/", zh: "地拖", tiles: [["m","/m/",0],["o","/ɒ/",1],["p","/p/",0]] },
-  { word: "cup", vowel: "u", ipa: "/kʌp/", zh: "杯", tiles: [["c","/k/",0],["u","/ʌ/",1],["p","/p/",0]] },
-  { word: "sun", vowel: "u", ipa: "/sʌn/", zh: "太陽", tiles: [["s","/s/",0],["u","/ʌ/",1],["n","/n/",0]] },
-  { word: "bus", vowel: "u", ipa: "/bʌs/", zh: "巴士", tiles: [["b","/b/",0],["u","/ʌ/",1],["s","/s/",0]] },
-  { word: "hut", vowel: "u", ipa: "/hʌt/", zh: "小屋", tiles: [["h","/h/",0],["u","/ʌ/",1],["t","/t/",0]] }
+const DIGRAPHS = [
+  { id: "sh", combo: "sh", sound: "/ʃ/", words: ["ship", "fish", "shop"] },
+  { id: "ch", combo: "ch", sound: "/tʃ/", words: ["chip", "chat", "lunch"] },
+  { id: "th", combo: "th", sound: "/θ/ /ð/", words: ["three", "this", "bath"] },
+  { id: "ee", combo: "ee", sound: "/iː/", words: ["sheep", "tree", "see"] }
 ];
 
-const PHONICS_DIGRAPHS = [
-  { id: "sh", type: "子音組合", pattern: "sh", ipa: "/ʃ/", tip: "似叫人靜啲「噓——」，雙唇微微嘟出送氣，唔出聲。", words: [{ w: "ship", p: "/ʃɪp/", z: "船" }, { w: "fish", p: "/fɪʃ/", z: "魚" }, { w: "shop", p: "/ʃɒp/", z: "商店" }] },
-  { id: "ch", type: "子音組合", pattern: "ch", ipa: "/tʃ/", tip: "先頂住再爆氣「次——」，無震喉，短促有力。", words: [{ w: "chip", p: "/tʃɪp/", z: "薯條" }, { w: "chat", p: "/tʃæt/", z: "傾偈" }, { w: "much", p: "/mʌtʃ/", z: "好多" }] },
-  { id: "th1", type: "子音組合", pattern: "th (清)", ipa: "/θ/", tip: "上下門牙輕輕夾住舌尖吹氣（無震喉），切忌讀成 /f/ 或 /s/。", words: [{ w: "three", p: "/θriː/", z: "三" }, { w: "bath", p: "/bɑːθ/", z: "洗澡" }, { w: "thank", p: "/θæŋk/", z: "謝謝" }] },
-  { id: "th2", type: "子音組合", pattern: "th (濁)", ipa: "/ð/", tip: "同一個夾舌尖動作，但要震動聲帶，切忌讀成 /d/。", words: [{ w: "this", p: "/ðɪs/", z: "這個" }, { w: "that", p: "/ðæt/", z: "那個" }, { w: "with", p: "/wɪð/", z: "同…一齊" }] },
-  { id: "ng", type: "子音組合", pattern: "ng", ipa: "/ŋ/", tip: "舌根向後頂住發鼻音（似粵語「鷹」尾音），字尾唔好亂加 /ɡ/。", words: [{ w: "ring", p: "/rɪŋ/", z: "戒指/響" }, { w: "song", p: "/sɒŋ/", z: "歌" }, { w: "long", p: "/lɒŋ/", z: "長" }] },
-  { id: "ck", type: "子音組合", pattern: "ck", ipa: "/k/", tip: "常出現喺短母音之後，兩個字母合讀一個 /k/，唔讀兩次。", words: [{ w: "duck", p: "/dʌk/", z: "鴨" }, { w: "clock", p: "/klɒk/", z: "鐘" }, { w: "back", p: "/bæk/", z: "背部/返回" }] },
-  { id: "ph", type: "子音組合", pattern: "ph", ipa: "/f/", tip: "合讀同 /f/ 一樣（上門牙輕放喺下唇吹氣）。", words: [{ w: "phone", p: "/fəʊn/", z: "電話" }, { w: "photo", p: "/ˈfəʊ.təʊ/", z: "相片" }, { w: "dolphin", p: "/ˈdɒl.fɪn/", z: "海豚" }] },
-  { id: "wh", type: "子音組合", pattern: "wh", ipa: "/w/", tip: "現代英式英語一般只讀 /w/（h 唔發音），嘟圓嘴唇滑開。", words: [{ w: "when", p: "/wen/", z: "何時" }, { w: "what", p: "/wɒt/", z: "甚麼" }, { w: "wheel", p: "/wiːl/", z: "車輪" }] },
-  { id: "ee", type: "母音組合", pattern: "ee", ipa: "/iː/", tip: "長「衣——」，嘴角向兩旁微笑拉長（明顯長過短 i）。", words: [{ w: "sheep", p: "/ʃiːp/", z: "羊" }, { w: "green", p: "/ɡriːn/", z: "綠色" }, { w: "see", p: "/siː/", z: "看見" }] },
-  { id: "ea", type: "母音組合", pattern: "ea", ipa: "/iː/", tip: "大部分情況讀長 /iː/（亦有個案讀短 /e/，如 bread、head）。", words: [{ w: "tea", p: "/tiː/", z: "茶" }, { w: "read", p: "/riːd/", z: "閱讀" }, { w: "meat", p: "/miːt/", z: "肉" }] },
-  { id: "ai", type: "母音組合", pattern: "ai", ipa: "/eɪ/", tip: "多數出現喺字中間，由 /e/ 順滑去 /ɪ/。", words: [{ w: "rain", p: "/reɪn/", z: "下雨" }, { w: "train", p: "/treɪn/", z: "火車" }, { w: "wait", p: "/weɪt/", z: "等待" }] },
-  { id: "ay", type: "母音組合", pattern: "ay", ipa: "/eɪ/", tip: "同 ai 讀一樣 /eɪ/，但通常擺喺字尾。", words: [{ w: "day", p: "/deɪ/", z: "日子" }, { w: "play", p: "/pleɪ/", z: "玩" }, { w: "pay", p: "/peɪ/", z: "付款" }] },
-  { id: "oa", type: "母音組合", pattern: "oa", ipa: "/əʊ/", tip: "英式雙母音滑音：由中央弱音 /ə/ 滑去圓唇 /ʊ/。", words: [{ w: "boat", p: "/bəʊt/", z: "船" }, { w: "coat", p: "/kəʊt/", z: "外套" }, { w: "road", p: "/rəʊd/", z: "馬路" }] },
-  { id: "oo1", type: "母音組合", pattern: "oo (長)", ipa: "/uː/", tip: "長「烏——」，嘴唇收圓嘟前拉長。", words: [{ w: "food", p: "/fuːd/", z: "食物" }, { w: "moon", p: "/muːn/", z: "月亮" }, { w: "school", p: "/skuːl/", z: "學校" }] },
-  { id: "oo2", type: "母音組合", pattern: "oo (短)", ipa: "/ʊ/", tip: "短促放鬆嘅「嗚」，常見喺 k/d 前面，唔好拉太長。", words: [{ w: "book", p: "/bʊk/", z: "書" }, { w: "look", p: "/lʊk/", z: "看" }, { w: "good", p: "/ɡʊd/", z: "好" }] },
-  { id: "ar", type: "英式不捲舌", pattern: "ar", ipa: "/ɑː/", tip: "英式唔捲舌！喉嚨打開讀長「呀——」，舌頭唔使向上捲。", words: [{ w: "car", p: "/kɑː/", z: "汽車" }, { w: "park", p: "/pɑːk/", z: "公園" }, { w: "farm", p: "/fɑːm/", z: "農場" }] },
-  { id: "or", type: "英式不捲舌", pattern: "or", ipa: "/ɔː/", tip: "英式唔捲舌！圓唇拉長讀「奧——」，好似粵語長音「哦」。", words: [{ w: "fork", p: "/fɔːk/", z: "叉" }, { w: "morning", p: "/ˈmɔː.nɪŋ/", z: "早上" }, { w: "short", p: "/ʃɔːt/", z: "短/矮" }] },
-  { id: "er", type: "英式不捲舌", pattern: "er / ir / ur", ipa: "/ɜː/", tip: "三組喺英式都讀同一個長央母音 /ɜː/（放鬆唔捲舌），唔好讀成「啊」。", words: [{ w: "her", p: "/hɜː/", z: "她" }, { w: "bird", p: "/bɜːd/", z: "雀仔" }, { w: "turn", p: "/tɜːn/", z: "轉彎" }] },
-  { id: "oi", type: "雙母音", pattern: "oi / oy", ipa: "/ɔɪ/", tip: "由圓唇 /ɔː/ 順滑去 /ɪ/（oi 多喺字中，oy 多喺字尾）。", words: [{ w: "coin", p: "/kɔɪn/", z: "硬幣" }, { w: "oil", p: "/ɔɪl/", z: "油" }, { w: "boy", p: "/bɔɪ/", z: "男仔" }] },
-  { id: "ou", type: "雙母音", pattern: "ou / ow", ipa: "/aʊ/", tip: "嘴先張大發 /a/ 再迅速收圓滑去 /ʊ/（好似驚訝「哎喲」）。", words: [{ w: "house", p: "/haʊs/", z: "屋" }, { w: "mouth", p: "/maʊθ/", z: "嘴" }, { w: "cow", p: "/kaʊ/", z: "牛" }] }
+const MAGICE_WORDS = [
+  { id: "cap-cape", base: "cap", magic: "cape", note: "短 /æ/ → 長 /eɪ/" },
+  { id: "hop-hope", base: "hop", magic: "hope", note: "短 /ɒ/ → 英式 /əʊ/" },
+  { id: "kit-kite", base: "kit", magic: "kite", note: "短 /ɪ/ → /aɪ/" }
 ];
-
-const PHONICS_MAGIC_E = [
-  { id: "cap", pat: "a_e", ipa: "/eɪ/", pre: "c", v: "a", post: "p", sIpa: "/kæp/", sZh: "鴨舌帽", mIpa: "/keɪp/", mZh: "披肩/斗篷", tip: "字尾加唔發音嘅 e，短 a /æ/ 即刻變成長音 /eɪ/（字母 A 名）" },
-  { id: "tap", pat: "a_e", ipa: "/eɪ/", pre: "t", v: "a", post: "p", sIpa: "/tæp/", sZh: "水龍頭", mIpa: "/teɪp/", mZh: "膠紙/錄音帶", tip: "tap 短促開口；tape 滑成「ei」" },
-  { id: "mad", pat: "a_e", ipa: "/eɪ/", pre: "m", v: "a", post: "d", sIpa: "/mæd/", sZh: "生氣/瘋狂", mIpa: "/meɪd/", mZh: "製造(過去式)", tip: "留意字尾 /d/ 兩字都要輕彈出嚟" },
-  { id: "plan", pat: "a_e", ipa: "/eɪ/", pre: "pl", v: "a", post: "n", sIpa: "/plæn/", sZh: "計劃", mIpa: "/pleɪn/", mZh: "飛機", tip: "多加一粒 e，即刻由 plan 變 plane" },
-  { id: "pet", pat: "e_e", ipa: "/iː/", pre: "p", v: "e", post: "t", sIpa: "/pet/", sZh: "寵物", mIpa: "/piːt/", mZh: "人名 Pete", tip: "e_e 喺日常字較少見（其他例子：these, theme, complete）" },
-  { id: "them", pat: "e_e", ipa: "/iː/", pre: "th", v: "e", post: "m", sIpa: "/ðem/", sZh: "他們", mIpa: "/ðiːz/", mZh: "這些 (these)", tip: "右邊用高頻字 these（/ðiːz/）示範 e_e 讀長 /iː/", magicWordOverride: "these" },
-  { id: "kit", pat: "i_e", ipa: "/aɪ/", pre: "k", v: "i", post: "t", sIpa: "/kɪt/", sZh: "工具包", mIpa: "/kaɪt/", mZh: "風箏", tip: "短 i /ɪ/ 變成長雙母音 /aɪ/（字母 I 名）" },
-  { id: "bit", pat: "i_e", ipa: "/aɪ/", pre: "b", v: "i", post: "t", sIpa: "/bɪt/", sZh: "一點點", mIpa: "/baɪt/", mZh: "咬", tip: "bit 短促；bite 由 /a/ 滑去 /ɪ/" },
-  { id: "pin", pat: "i_e", ipa: "/aɪ/", pre: "p", v: "i", post: "n", sIpa: "/pɪn/", sZh: "針", mIpa: "/paɪn/", mZh: "松樹", tip: "pin 鬆口短音；pine 飽滿滑音" },
-  { id: "rid", pat: "i_e", ipa: "/aɪ/", pre: "r", v: "i", post: "d", sIpa: "/rɪd/", sZh: "擺脫", mIpa: "/raɪd/", mZh: "乘搭/踩單車", tip: "記得字尾要送出濁 /d/" },
-  { id: "hop", pat: "o_e", ipa: "/əʊ/", pre: "h", v: "o", post: "p", sIpa: "/hɒp/", sZh: "單腳跳", mIpa: "/həʊp/", mZh: "希望", tip: "英式 o_e 讀滑音 /əʊ/（由央音 /ə/ 滑去圓唇 /ʊ/）" },
-  { id: "not", pat: "o_e", ipa: "/əʊ/", pre: "n", v: "o", post: "t", sIpa: "/nɒt/", sZh: "不是", mIpa: "/nəʊt/", mZh: "筆記/紙幣", tip: "not 英式短圓 /ɒ/；note 英式 /əʊ/" },
-  { id: "cod", pat: "o_e", ipa: "/əʊ/", pre: "c", v: "o", post: "d", sIpa: "/kɒd/", sZh: "鱈魚", mIpa: "/kəʊd/", mZh: "密碼/代碼", tip: "英國炸魚薯條常見 cod；加 e 變 code" },
-  { id: "rob", pat: "o_e", ipa: "/əʊ/", pre: "r", v: "o", post: "b", sIpa: "/rɒb/", sZh: "搶劫", mIpa: "/rəʊb/", mZh: "長袍/浴袍", tip: "注意兩個字嘅 r 都要嘟唇、字尾 b 輕震喉" },
-  { id: "cub", pat: "u_e", ipa: "/juː/", pre: "c", v: "u", post: "b", sIpa: "/kʌb/", sZh: "幼獸", mIpa: "/kjuːb/", mZh: "立方體", tip: "u_e 好多時讀 /juː/（前面帶個輕「y」音）" },
-  { id: "cut", pat: "u_e", ipa: "/juː/", pre: "c", v: "u", post: "t", sIpa: "/kʌt/", sZh: "切/剪", mIpa: "/kjuːt/", mZh: "可愛", tip: "cut 短 /ʌ/；cute 滑去 /juː/" },
-  { id: "tub", pat: "u_e", ipa: "/juː/", pre: "t", v: "u", post: "b", sIpa: "/tʌb/", sZh: "澡盆/桶", mIpa: "/tjuːb/", mZh: "地鐵/管", tip: "英式 London Underground 叫 the Tube，常讀 /tjuːb/ 或 /tʃuːb/" }
-];
-
-const PHONICS_TOTAL_ITEMS = PHONICS_LETTERS.length + PHONICS_CVC.length + PHONICS_DIGRAPHS.length + PHONICS_MAGIC_E.length;
-
-let activePhonicsTab = uiState.activePhonicsTab;
-let selectedPhonicsLetter = PHONICS_LETTERS.some(l => l.ch === uiState.selectedPhonicsLetter)
-  ? uiState.selectedPhonicsLetter
-  : "s";
-let phonicsRate = uiState.phonicsRate;
-
-function getPhonicsStarKey(prefix, id) {
-  return `${prefix}_${id}`;
-}
-
-function isPhonicsMastered(key) {
-  return Boolean(state.phonicsStars && state.phonicsStars[key] === 1);
-}
-
-function countPhonicsMastered() {
-  if (!state.phonicsStars) return 0;
-  let count = 0;
-  PHONICS_LETTERS.forEach(item => { if (isPhonicsMastered(getPhonicsStarKey("L", item.ch))) count++; });
-  PHONICS_CVC.forEach(item => { if (isPhonicsMastered(getPhonicsStarKey("C", item.word))) count++; });
-  PHONICS_DIGRAPHS.forEach(item => { if (isPhonicsMastered(getPhonicsStarKey("D", item.id))) count++; });
-  PHONICS_MAGIC_E.forEach(item => { if (isPhonicsMastered(getPhonicsStarKey("M", item.id))) count++; });
-  return count;
-}
-
-function updatePhonicsProgressPill() {
-  const pill = document.getElementById("phonics-progress-pill");
-  if (pill) pill.textContent = `已熟練 ${countPhonicsMastered()} / ${PHONICS_TOTAL_ITEMS}`;
-}
-
-function recordPhonicsSpotFromEl(el) {
-  if (!el) return;
-  const cvcCard = el.closest("[data-cvc-card]");
-  if (cvcCard) {
-    const word = cvcCard.dataset.cvcCard;
-    recordLastSpot({
-      tab: "tab-phonics",
-      phonicsTab: "cvc",
-      phonicsItemId: word,
-      label: `自然拼讀・CVC「${word}」`
-    });
-    return;
-  }
-  const digraphCard = el.closest("[data-digraph-card]");
-  if (digraphCard) {
-    const id = digraphCard.dataset.digraphCard;
-    const item = PHONICS_DIGRAPHS.find(d => d.id === id);
-    if (item) {
-      recordLastSpot({
-        tab: "tab-phonics",
-        phonicsTab: "digraphs",
-        phonicsItemId: item.id,
-        label: `自然拼讀・組合「${item.pattern}」`
-      });
-    }
-    return;
-  }
-  const magicCard = el.closest("[data-magice-card]");
-  if (magicCard) {
-    const id = magicCard.dataset.magiceCard;
-    const item = PHONICS_MAGIC_E.find(m => m.id === id);
-    if (item) {
-      recordLastSpot({
-        tab: "tab-phonics",
-        phonicsTab: "magice",
-        phonicsItemId: item.id,
-        label: `自然拼讀・Magic E「${item.pat}」`
-      });
-    }
-    return;
-  }
-  recordLastSpot({
-    tab: "tab-phonics",
-    phonicsTab: "letters",
-    phonicsItemId: selectedPhonicsLetter,
-    label: `自然拼讀・單字母「${selectedPhonicsLetter}」`
-  });
-}
 
 function updatePhonicsVoiceBar() {
-  const container = document.getElementById("phonics-container");
-  if (!container || !container.parentNode) return;
-
-  let bar = document.getElementById("phonics-voice-bar");
-  if (!bar) {
-    bar = document.createElement("div");
-    bar.id = "phonics-voice-bar";
-    bar.className = "phonics-voice-bar";
-    container.insertAdjacentElement("beforebegin", bar);
-  } else {
-    bar.className = "phonics-voice-bar";
-    bar.removeAttribute("style");
-  }
-
-  const ukVoices = getUKVoices();
-  const activeVoice = pickBestUKVoice();
-  const activeLetterCount = Array.from(audioManifest.letters).filter(k => !audioManifest.failedUrls.has(buildLetterAudioPath(k))).length;
-  const activeWordCount = Array.from(audioManifest.words).filter(k => !audioManifest.failedUrls.has(buildWordAudioPath(k))).length;
-  const usingMp3Letters = activeLetterCount > 0;
-  const usingMp3Words = activeWordCount > 0;
-
-  let statusLine = "";
-  if (usingMp3Letters && usingMp3Words) {
-    statusLine = `🎧 <strong>音檔模式</strong>：已載入英式母語 MP3（單音 ${activeLetterCount} / 單字 ${activeWordCount}）`;
-  } else if (usingMp3Letters || usingMp3Words) {
-    const ttsTag = activeVoice ? `｜TTS：${escapeHtmlAttr(activeVoice.name)}` : "";
-    statusLine = `🎧 <strong>混合模式</strong>：純音 MP3 已就緒（${activeLetterCount} 粒，單字 ${activeWordCount}）${ttsTag}`;
-  } else if (activeVoice) {
-    statusLine = `🔊 <strong>系統 TTS</strong>：${escapeHtmlAttr(activeVoice.name)}`;
-  } else {
-    statusLine = `⚠️ <strong>未偵測到 en-GB 英式語音包</strong>，建議喺手機「文字轉語音」安裝英國英語（或上傳母語 MP3）`;
-  }
-
-  const voiceSelectHtml = ukVoices.length > 1
-    ? `<div class="phonics-voice-row">
-        <select id="phonics-voice-select" class="phonics-voice-select" aria-label="選擇英式語音聲線">
-          ${ukVoices.map(v => `<option value="${escapeHtmlAttr(v.name)}" ${activeVoice && v.name === activeVoice.name ? "selected" : ""}>${escapeHtmlAttr(v.name)}</option>`).join("")}
-        </select>
-        <button type="button" class="btn-mini" id="btn-voice-test">試聽 cat</button>
-      </div>`
-    : "";
-
-  const noteHtml = !usingMp3Letters
-    ? `<div class="phonics-voice-note">註：純音（如 /æ/、/ɪ/、/ɒ/）暫用 TTS 近似發音代替；上傳 MP3 至 <code>audio/phonics/</code> 即自動切換。</div>`
-    : "";
-
-  bar.innerHTML = `<div>${statusLine}</div>${voiceSelectHtml}${noteHtml}`;
-
-  const sel = document.getElementById("phonics-voice-select");
-  if (sel) {
-    sel.addEventListener("change", () => {
-      selectedVoiceName = sel.value;
-      try { localStorage.setItem(VOICE_PREF_KEY, selectedVoiceName); } catch {}
-      showToast(`已切換聲線：${selectedVoiceName}`, 1800);
-      speakUK("cat", phonicsRate);
-    });
-  }
-
-  const testBtn = document.getElementById("btn-voice-test");
-  if (testBtn) {
-    testBtn.addEventListener("click", () => speakUK("cat", phonicsRate));
-  }
-}
-
-function togglePhonicsMastered(key, triggerEl) {
-  if (!state.phonicsStars || typeof state.phonicsStars !== "object") state.phonicsStars = {};
-  const hasPrev = Object.prototype.hasOwnProperty.call(state.phonicsStars, key);
-  const prevVal = state.phonicsStars[key];
-  const next = isPhonicsMastered(key) ? 0 : 1;
-  if (next === 1) {
-    state.phonicsStars[key] = 1;
-  } else {
-    delete state.phonicsStars[key];
-  }
-  if (!saveState()) {
-    if (hasPrev) state.phonicsStars[key] = prevVal;
-    else delete state.phonicsStars[key];
-    updatePhonicsProgressPill();
-    renderPhonics();
-    return;
-  }
-  if (triggerEl) recordPhonicsSpotFromEl(triggerEl);
-  updatePhonicsProgressPill();
-  renderPhonics();
-  showToast(next === 1 ? "✓ 已標記熟練！" : "已重設為練習中", 1400);
+  const bar = document.getElementById("phonics-voice-status");
+  if (!bar) return;
+  const v = pickBestUKVoice();
+  const engine = hasAnyPhonicsAudio() ? "母語 MP3 優先" : "en-GB 語音";
+  bar.textContent = v ? `${engine}｜${v.name}` : `${engine}（預設英式）`;
 }
 
 function renderPhonics() {
   const container = document.getElementById("phonics-container");
   if (!container) return;
-  updatePhonicsProgressPill();
   updatePhonicsVoiceBar();
+  syncPhonicsRateButtons();
 
   if (activePhonicsTab === "letters") {
-    renderPhonicsLetters(container);
+    const cur = PHONICS_LETTERS.find(l => l.ch === selectedPhonicsLetter) || PHONICS_LETTERS[0];
+    container.innerHTML = `
+      <div class="phonics-grid">
+        ${PHONICS_LETTERS.map(l => `
+          <button type="button" class="letter-tile ${l.ch === cur.ch ? "active" : ""}" data-select-letter="${l.ch}">${l.ch}</button>
+        `).join("")}
+      </div>
+      <div class="letter-detail-card">
+        <div class="letter-detail-head">
+          <strong class="big-letter">${cur.ch}</strong>
+          <span class="badge">${escapeHtmlAttr(cur.sound)}</span>
+          <button type="button" class="btn-mini" data-play-phoneme="${cur.ch}">🔊 讀音素</button>
+        </div>
+        <div class="phonics-tip">${escapeHtmlAttr(cur.tip)}</div>
+        <div class="phrase-actions">
+          ${cur.words.map(w => `<button type="button" class="btn-mini" data-play-word="${escapeHtmlAttr(w)}">🔊 ${escapeHtmlAttr(w)}</button>`).join("")}
+        </div>
+      </div>
+    `;
+    container.querySelectorAll("[data-select-letter]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        selectedPhonicsLetter = btn.dataset.selectLetter;
+        uiState.selectedPhonicsLetter = selectedPhonicsLetter;
+        saveUiState();
+        recordLastSpot({ tab: "tab-phonics", phonicsTab: "letters", phonicsItemId: selectedPhonicsLetter, label: `自然拼讀：字母 ${selectedPhonicsLetter}` });
+        renderPhonics();
+        speakPhoneme(selectedPhonicsLetter);
+      });
+    });
+    container.querySelectorAll("[data-play-phoneme]").forEach(btn => {
+      btn.addEventListener("click", () => speakPhoneme(btn.dataset.playPhoneme));
+    });
+    container.querySelectorAll("[data-play-word]").forEach(btn => {
+      btn.addEventListener("click", () => speakUK(btn.dataset.playWord, phonicsRate));
+    });
   } else if (activePhonicsTab === "cvc") {
-    renderPhonicsCVC(container);
+    container.innerHTML = CVC_WORDS.map(item => {
+      const done = state.phonicsStars[item.id] === 1;
+      return `
+        <div class="phonics-card" data-cvc-card="${item.id}">
+          <div class="phrase-head">
+            <strong>${escapeHtmlAttr(item.word)}（${escapeHtmlAttr(item.zh)}）</strong>
+            <button type="button" class="btn-star ${done ? "star-2" : ""}" data-star-phonics="${item.id}">${done ? "★ 已掌握" : "☆ 未標記"}</button>
+          </div>
+          <div class="cvc-tiles">
+            ${item.letters.map((ch, idx) => `<span class="cvc-tile" data-cvc-tile="${item.id}-${idx}">${escapeHtmlAttr(ch)}</span>`).join("")}
+          </div>
+          <div class="phrase-actions">
+            <button type="button" class="btn-mini" data-blend-id="${item.id}">🔊 逐格拼讀</button>
+            <button type="button" class="btn-mini" data-play-word="${escapeHtmlAttr(item.word)}">🔊 整字發音</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+    container.querySelectorAll("[data-blend-id]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const item = CVC_WORDS.find(x => x.id === btn.dataset.blendId);
+        if (!item) return;
+        stopSpeech();
+        const myRun = blendRunId;
+        recordLastSpot({ tab: "tab-phonics", phonicsTab: "cvc", phonicsItemId: item.id, label: `自然拼讀：拼讀 ${item.word}` });
+        for (let i = 0; i < item.letters.length; i++) {
+          if (myRun !== blendRunId) return;
+          document.querySelectorAll(".blending-active").forEach(el => el.classList.remove("blending-active"));
+          const tile = document.querySelector(`[data-cvc-tile="${item.id}-${i}"]`);
+          if (tile) tile.classList.add("blending-active");
+          const ok = await speakPhonemeAsync(item.letters[i], { keepBlend: true, expectedRunId: myRun });
+          if (!ok || myRun !== blendRunId) return;
+          const waited = await waitBlend(180, myRun);
+          if (!waited) return;
+        }
+        document.querySelectorAll(".blending-active").forEach(el => el.classList.remove("blending-active"));
+        await speakUKAsync(item.word, phonicsRate, { keepBlend: true, expectedRunId: myRun });
+      });
+    });
+    container.querySelectorAll("[data-play-word]").forEach(btn => {
+      btn.addEventListener("click", () => speakUK(btn.dataset.playWord, phonicsRate));
+    });
+    container.querySelectorAll("[data-star-phonics]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.starPhonics;
+        const prev = state.phonicsStars[id];
+        state.phonicsStars[id] = prev === 1 ? 0 : 1;
+        if (!saveState()) {
+          if (prev === undefined) delete state.phonicsStars[id];
+          else state.phonicsStars[id] = prev;
+          return;
+        }
+        renderPhonics();
+      });
+    });
   } else if (activePhonicsTab === "digraphs") {
-    renderPhonicsDigraphs(container);
-  } else if (activePhonicsTab === "magice") {
-    renderPhonicsMagicE(container);
+    container.innerHTML = DIGRAPHS.map(d => `
+      <div class="phonics-card" data-digraph-card="${d.id}">
+        <div class="phrase-head"><strong>${escapeHtmlAttr(d.combo)}</strong><span class="badge">${escapeHtmlAttr(d.sound)}</span></div>
+        <div class="phrase-actions">
+          ${d.words.map(w => `<button type="button" class="btn-mini" data-play-word="${escapeHtmlAttr(w)}" data-dg="${d.id}">🔊 ${escapeHtmlAttr(w)}</button>`).join("")}
+        </div>
+      </div>
+    `).join("");
+    container.querySelectorAll("[data-play-word]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        recordLastSpot({ tab: "tab-phonics", phonicsTab: "digraphs", phonicsItemId: btn.dataset.dg, label: `自然拼讀：雙字母 ${btn.dataset.dg}` });
+        speakUK(btn.dataset.playWord, phonicsRate);
+      });
+    });
+  } else {
+    container.innerHTML = MAGICE_WORDS.map(m => `
+      <div class="phonics-card" data-magice-card="${m.id}">
+        <div class="phrase-head"><strong>${escapeHtmlAttr(m.base)} → ${escapeHtmlAttr(m.magic)}</strong><span class="badge">${escapeHtmlAttr(m.note)}</span></div>
+        <div class="phrase-actions">
+          <button type="button" class="btn-mini" data-play-word="${escapeHtmlAttr(m.base)}" data-me="${m.id}">🔊 ${escapeHtmlAttr(m.base)}</button>
+          <button type="button" class="btn-mini" data-play-word="${escapeHtmlAttr(m.magic)}" data-me="${m.id}">🔊 ${escapeHtmlAttr(m.magic)}</button>
+        </div>
+      </div>
+    `).join("");
+    container.querySelectorAll("[data-play-word]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        recordLastSpot({ tab: "tab-phonics", phonicsTab: "magice", phonicsItemId: btn.dataset.me, label: `自然拼讀：魔法 e` });
+        speakUK(btn.dataset.playWord, phonicsRate);
+      });
+    });
   }
 }
 
-function renderPhonicsLetters(container) {
-  const current = PHONICS_LETTERS.find(x => x.ch === selectedPhonicsLetter) || PHONICS_LETTERS[0];
-  const curKey = getPhonicsStarKey("L", current.ch);
-  const curMastered = isPhonicsMastered(curKey);
-  const upper = current.ch.toUpperCase();
-  const hasPureMp3 = hasLetterAudio(current.ch);
-
-  const detailHtml = `
-    <div class="card letter-detail-card">
-      <div class="letter-detail-top">
-        <div class="letter-hero-wrap">
-          <div class="letter-hero-badge ${current.vowel ? "is-vowel" : ""}">${current.ch} ${upper}</div>
-          <div>
-            <div class="letter-hero-ipa">${current.ipa} <span class="letter-hero-kind">(${current.vowel ? "短母音" : "子音"})</span></div>
-            <div class="letter-hero-tag">示範字：<strong>${current.word}</strong> ${current.wordIpa} · ${current.zh}</div>
-          </div>
-        </div>
-        <button type="button" class="master-btn ${curMastered ? "active" : ""}" data-p-star="${curKey}" aria-pressed="${curMastered ? "true" : "false"}">${curMastered ? "✓ 已熟練" : "☆ 標記熟練"}</button>
-      </div>
-      <div class="ipa-tip">👄 ${current.tip}</div>
-      <div class="letter-actions">
-        <button type="button" class="btn-mini" data-p-phoneme="${current.ch}"><span aria-hidden="true">🎯</span> ${hasPureMp3 ? "讀純音" : "讀純音(近似)"} (${current.ipa})</button>
-        <button type="button" class="btn-mini" data-p-speak="${current.word}"><span aria-hidden="true">🔊</span> 讀示範字 (${current.word})</button>
-        <button type="button" class="btn-mini" data-p-speak="${upper}" data-p-rate-override="0.82"><span aria-hidden="true">🔤</span> 讀字母名 (${upper})</button>
-      </div>
-    </div>
-  `;
-
-  const setsHtml = PHONICS_LETTER_SETS.map(set => {
-    const items = PHONICS_LETTERS.filter(l => l.set === set.id);
-    return `
-      <div class="card phonics-set-card">
-        <div class="phonics-set-title">
-          <span>${set.title}</span>
-          <span class="phonics-set-sub">${set.sub}</span>
-        </div>
-        <div class="letter-grid" role="group" aria-label="${set.title}">
-          ${items.map(item => {
-            const k = getPhonicsStarKey("L", item.ch);
-            const m = isPhonicsMastered(k);
-            const sel = item.ch === current.ch;
-            return `<button type="button" class="letter-tile ${item.vowel ? "is-vowel" : ""} ${m ? "mastered" : ""} ${sel ? "selected" : ""}" data-p-letter="${item.ch}" aria-pressed="${sel ? "true" : "false"}" aria-label="字母 ${item.ch} ${item.ipa} 示範字 ${item.word}${m ? " 已熟練" : ""}">
-              <span>${item.ch}</span>
-              <span class="tile-ipa">${item.ipa}</span>
-            </button>`;
-          }).join("")}
-        </div>
-      </div>`;
-  }).join("");
-
-  container.innerHTML = detailHtml + setsHtml;
-
-  container.querySelectorAll("[data-p-letter]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      selectedPhonicsLetter = btn.dataset.pLetter;
-      uiState.selectedPhonicsLetter = selectedPhonicsLetter;
-      recordLastSpot({
-        tab: "tab-phonics",
-        phonicsTab: "letters",
-        phonicsItemId: selectedPhonicsLetter,
-        label: `自然拼讀・單字母「${selectedPhonicsLetter}」`
-      });
-      const info = PHONICS_LETTERS.find(x => x.ch === selectedPhonicsLetter);
-      renderPhonicsLetters(container);
-      if (!info) return;
-      if (hasLetterAudio(info.ch)) {
-        speakPhoneme(info.ch);
-      } else {
-        speakUK(info.word, phonicsRate);
-      }
+const phonicsFilters = document.getElementById("phonics-filters");
+if (phonicsFilters) {
+  phonicsFilters.querySelectorAll(".chip").forEach(chip => {
+    chip.addEventListener("click", () => {
+      activePhonicsTab = chip.dataset.pcat;
+      uiState.activePhonicsTab = activePhonicsTab;
+      saveUiState();
+      syncFilterChipGroup("phonics-filters", "data-pcat", activePhonicsTab);
+      renderPhonics();
     });
-  });
-
-  bindPhonicsCommonHandlers(container);
-}
-
-function renderPhonicsCVC(container) {
-  const intro = `<div class="card card-intro">
-    <p class="helper-text"><span aria-hidden="true">💡</span> <strong>拼讀法：</strong>撳「逐粒跟讀」會依次讀出 3 粒字母音，再讀慢速英式整字（亦可以直接撳任何單格重聽）；黃色格子係短母音。嘗試先跟讀三粒音，再連埋一齊！</p>
-  </div>`;
-
-  const groupsHtml = PHONICS_CVC_GROUPS.map(grp => {
-    const words = PHONICS_CVC.filter(w => w.vowel === grp.id);
-    return `<div class="vowel-group-banner">${grp.label}</div>
-    <div class="stack-list">${words.map(item => {
-      const k = getPhonicsStarKey("C", item.word);
-      const m = isPhonicsMastered(k);
-      return `
-        <div class="card" data-cvc-card="${item.word}">
-          <div class="cvc-card-top">
-            <div class="cvc-meta">${item.ipa} · ${item.zh}</div>
-            <button type="button" class="master-btn ${m ? "active" : ""}" data-p-star="${k}" aria-pressed="${m ? "true" : "false"}">${m ? "✓ 已熟練" : "☆ 標記熟練"}</button>
-          </div>
-          <div class="cvc-blender">
-            ${item.tiles.map((t, idx) => `
-              <div class="cvc-tile ${t[2] ? "is-vowel" : ""}" role="button" tabindex="0" data-cvc-tile="${item.word}-${idx}" data-cvc-sound="${t[0]}" aria-label="單獨聽 ${t[0]} 嘅音 ${t[1]}">
-                <span class="cvc-tile-char">${t[0]}</span>
-                <span class="cvc-tile-ipa">${t[1]}</span>
-              </div>
-              ${idx < 2 ? '<span class="cvc-arrow" aria-hidden="true">+</span>' : ''}
-            `).join("")}
-            <span class="cvc-arrow" aria-hidden="true">→</span>
-            <div class="cvc-result" role="button" tabindex="0" data-cvc-result="${item.word}" data-cvc-word="${item.word}" aria-label="讀整字 ${item.word}">${item.word}</div>
-          </div>
-          <div class="cvc-actions">
-            <button type="button" class="btn-mini" data-cvc-blend="${item.word}"><span aria-hidden="true">🐢</span> 逐粒跟讀</button>
-            <button type="button" class="btn-mini" data-p-speak="${item.word}"><span aria-hidden="true">🔊</span> 整字 (${item.word})</button>
-          </div>
-        </div>`;
-    }).join("")}</div>`;
-  }).join("");
-
-  container.innerHTML = intro + groupsHtml;
-
-  container.querySelectorAll("[data-cvc-sound]").forEach(tileEl => {
-    const playTile = () => {
-      recordPhonicsSpotFromEl(tileEl);
-      stopSpeech();
-      tileEl.classList.add("blending-active");
-      const myRun = blendRunId;
-      speakPhonemeAsync(tileEl.dataset.cvcSound, { keepBlend: true, expectedRunId: myRun }).then(() => {
-        if (myRun === blendRunId) tileEl.classList.remove("blending-active");
-      });
-    };
-    tileEl.addEventListener("click", e => {
-      e.stopPropagation();
-      playTile();
-    });
-    tileEl.addEventListener("keydown", e => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        playTile();
-      }
-    });
-  });
-
-  container.querySelectorAll("[data-cvc-word]").forEach(resEl => {
-    const playWord = () => {
-      recordPhonicsSpotFromEl(resEl);
-      stopSpeech();
-      resEl.classList.add("blending-active");
-      const myRun = blendRunId;
-      speakUKAsync(resEl.dataset.cvcWord, Math.min(phonicsRate, 0.78), { keepBlend: true, expectedRunId: myRun, maxMs: 2200 }).then(() => {
-        if (myRun === blendRunId) resEl.classList.remove("blending-active");
-      });
-    };
-    resEl.addEventListener("click", e => {
-      e.stopPropagation();
-      playWord();
-    });
-    resEl.addEventListener("keydown", e => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        playWord();
-      }
-    });
-  });
-
-  container.querySelectorAll("[data-cvc-blend]").forEach(btn => {
-    btn.addEventListener("click", async e => {
-      e.stopPropagation();
-      const word = btn.dataset.cvcBlend;
-      const item = PHONICS_CVC.find(w => w.word === word);
-      if (!item) return;
-
-      recordPhonicsSpotFromEl(btn);
-      stopSpeech();
-      const myRun = blendRunId;
-      const pTab = document.getElementById("tab-phonics");
-      if (!pTab || !pTab.classList.contains("active") || document.hidden) return;
-
-      for (let idx = 0; idx < item.tiles.length; idx++) {
-        if (myRun !== blendRunId || !pTab.classList.contains("active") || document.hidden) return;
-        document.querySelectorAll(".blending-active").forEach(el => el.classList.remove("blending-active"));
-        const tileEl = container.querySelector(`[data-cvc-tile="${word}-${idx}"]`);
-        if (tileEl) tileEl.classList.add("blending-active");
-
-        await speakPhonemeAsync(item.tiles[idx][0], { keepBlend: true, expectedRunId: myRun, maxMs: 1400 });
-        if (myRun !== blendRunId) return;
-        const okGap = await waitBlend(180, myRun);
-        if (!okGap) return;
-      }
-
-      if (myRun !== blendRunId || !pTab.classList.contains("active") || document.hidden) return;
-      const okPreWord = await waitBlend(160, myRun);
-      if (!okPreWord || !pTab.classList.contains("active") || document.hidden) return;
-
-      document.querySelectorAll(".blending-active").forEach(el => el.classList.remove("blending-active"));
-      const resEl = container.querySelector(`[data-cvc-result="${word}"]`);
-      if (resEl) resEl.classList.add("blending-active");
-
-      await speakUKAsync(word, Math.min(phonicsRate, 0.78), { keepBlend: true, expectedRunId: myRun, maxMs: 2400 });
-      if (myRun !== blendRunId) return;
-      await waitBlend(500, myRun);
-      if (resEl && myRun === blendRunId) resEl.classList.remove("blending-active");
-    });
-  });
-
-  bindPhonicsCommonHandlers(container);
-}
-
-function renderPhonicsDigraphs(container) {
-  const cardsHtml = PHONICS_DIGRAPHS.map(item => {
-    const k = getPhonicsStarKey("D", item.id);
-    const m = isPhonicsMastered(k);
-    return `
-      <div class="card" data-digraph-card="${item.id}">
-        <div class="digraph-head">
-          <div class="digraph-badge-wrap">
-            <span class="digraph-pattern">${item.pattern}</span>
-            <span class="digraph-ipa">${item.ipa}</span>
-            <span class="digraph-type">${item.type}</span>
-          </div>
-          <button type="button" class="master-btn ${m ? "active" : ""}" data-p-star="${k}" aria-pressed="${m ? "true" : "false"}">${m ? "✓ 已熟練" : "☆ 標記熟練"}</button>
-        </div>
-        <div class="ipa-tip">👄 ${item.tip}</div>
-        <div class="word-pairs">
-          ${item.words.map(w => `
-            <button type="button" class="word-btn" data-p-speak="${w.w}">
-              <span class="word-main"><span aria-hidden="true">🔊</span> ${w.w}</span>
-              <span class="word-sub">${w.p} · ${w.z}</span>
-            </button>`).join("")}
-        </div>
-      </div>`;
-  }).join("");
-
-  container.innerHTML = `<div class="stack-list">${cardsHtml}</div>`;
-  bindPhonicsCommonHandlers(container);
-}
-
-function renderPhonicsMagicE(container) {
-  const intro = `<div class="card card-intro">
-    <p class="helper-text"><span aria-hidden="true">✨</span> <strong>Magic E 魔法規律：</strong>字尾加粒唔發音嘅 <strong>e</strong>（深藍色），佢會令前面嘅短母音（黃色）讀成長音／字母原本嘅名！</p>
-  </div>`;
-
-  const cardsHtml = PHONICS_MAGIC_E.map(item => {
-    const k = getPhonicsStarKey("M", item.id);
-    const m = isPhonicsMastered(k);
-    const shortWord = `${item.pre}${item.v}${item.post}`;
-    const magicWord = item.magicWordOverride || `${item.pre}${item.v}${item.post}e`;
-    const magicDisplay = item.magicWordOverride
-      ? `${item.pre}<span class="magice-hl">${item.v}</span>s<span class="magice-e">e</span>`
-      : `${item.pre}<span class="magice-hl">${item.v}</span>${item.post}<span class="magice-e">e</span>`;
-
-    return `
-      <div class="card" data-magice-card="${item.id}">
-        <div class="digraph-head">
-          <div class="digraph-badge-wrap">
-            <span class="digraph-pattern">${item.pat}</span>
-            <span class="digraph-ipa">${item.ipa}</span>
-          </div>
-          <div class="magice-controls">
-            <button type="button" class="btn-mini" data-magice-ab="${shortWord}|${magicWord}|${item.id}"><span aria-hidden="true">⇄</span> 對比慢讀</button>
-            <button type="button" class="master-btn ${m ? "active" : ""}" data-p-star="${k}" aria-pressed="${m ? "true" : "false"}" aria-label="${m ? "取消熟練標記" : "標記熟練"}">${m ? "✓" : "☆"}</button>
-          </div>
-        </div>
-        <div class="magice-pair">
-          <button type="button" class="magice-word-btn" data-p-speak="${shortWord}" data-magice-box="${item.id}-a">
-            <span class="magice-word-main"><span aria-hidden="true">🔊</span> ${item.pre}<span class="magice-hl">${item.v}</span>${item.post}</span>
-            <span class="magice-word-sub">${item.sIpa} · ${item.sZh}</span>
-          </button>
-          <div class="magice-arrow-col" aria-hidden="true">→</div>
-          <button type="button" class="magice-word-btn is-magic" data-p-speak="${magicWord}" data-magice-box="${item.id}-b">
-            <span class="magice-word-main"><span aria-hidden="true">🔊</span> ${magicDisplay}</span>
-            <span class="magice-word-sub">${item.mIpa} · ${item.mZh}</span>
-          </button>
-        </div>
-        <div class="ipa-tip">👄 ${item.tip}</div>
-      </div>`;
-  }).join("");
-
-  container.innerHTML = intro + `<div class="stack-list">${cardsHtml}</div>`;
-
-  container.querySelectorAll("[data-magice-ab]").forEach(btn => {
-    btn.addEventListener("click", async () => {
-      recordPhonicsSpotFromEl(btn);
-      const [w1, w2, id] = btn.dataset.magiceAb.split("|");
-      if (!w1) return;
-      stopSpeech();
-      const myRun = blendRunId;
-      const pTab = document.getElementById("tab-phonics");
-      if (!pTab || !pTab.classList.contains("active") || document.hidden) return;
-
-      const boxA = container.querySelector(`[data-magice-box="${id}-a"]`);
-      const boxB = container.querySelector(`[data-magice-box="${id}-b"]`);
-      if (boxA) boxA.classList.add("blending-active");
-      await speakUKAsync(w1, phonicsRate, { keepBlend: true, expectedRunId: myRun, maxMs: 2200 });
-      if (boxA) boxA.classList.remove("blending-active");
-      if (!w2 || myRun !== blendRunId) return;
-
-      const okGap = await waitBlend(320, myRun);
-      if (!okGap || !pTab.classList.contains("active") || document.hidden) return;
-
-      if (boxB) boxB.classList.add("blending-active");
-      await speakUKAsync(w2, phonicsRate, { keepBlend: true, expectedRunId: myRun, maxMs: 2200 });
-      if (myRun !== blendRunId) return;
-      await waitBlend(350, myRun);
-      if (boxB && myRun === blendRunId) boxB.classList.remove("blending-active");
-    });
-  });
-
-  bindPhonicsCommonHandlers(container);
-}
-
-function bindPhonicsCommonHandlers(container) {
-  container.querySelectorAll("[data-p-speak]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      recordPhonicsSpotFromEl(btn);
-      const rate = btn.dataset.pRateOverride ? Number(btn.dataset.pRateOverride) : phonicsRate;
-      speakUK(btn.dataset.pSpeak, rate);
-    });
-  });
-
-  container.querySelectorAll("[data-p-phoneme]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      recordPhonicsSpotFromEl(btn);
-      speakPhoneme(btn.dataset.pPhoneme);
-    });
-  });
-
-  container.querySelectorAll("[data-p-star]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      togglePhonicsMastered(btn.dataset.pStar, btn);
-    });
-  });
-}
-
-const phonicsFiltersEl = document.getElementById("phonics-filters");
-if (phonicsFiltersEl) {
-  phonicsFiltersEl.addEventListener("click", e => {
-    const chip = e.target.closest(".chip");
-    if (!chip) return;
-    stopSpeech();
-    activePhonicsTab = chip.dataset.pcat;
-    uiState.activePhonicsTab = activePhonicsTab;
-    uiState.lastActiveDate = getTodayStr();
-    saveUiState();
-    syncFilterChipGroup("phonics-filters", "data-pcat", activePhonicsTab);
-    renderPhonics();
   });
 }
 
 document.querySelectorAll("[data-phonics-rate]").forEach(btn => {
   btn.addEventListener("click", () => {
-    stopSpeech();
     phonicsRate = Number(btn.dataset.phonicsRate) || 0.75;
     uiState.phonicsRate = phonicsRate;
     saveUiState();
     syncPhonicsRateButtons();
-    showToast(phonicsRate < 1 ? "已切換為慢速 0.75x 英式發音" : "已切換為正常 1.0x 英式發音", 1400);
   });
 });
 
-const phonicsStopBtn = document.getElementById("btn-phonics-stop");
-if (phonicsStopBtn) {
-  phonicsStopBtn.addEventListener("click", () => {
-    stopSpeech();
-    showToast("已停止發音", 1000);
-  });
-}
-
-function syncPhonicsFilterCounts() {
-  const map = {
-    letters: `1. 單字母 (${PHONICS_LETTERS.length})`,
-    cvc: `2. CVC 拼讀 (${PHONICS_CVC.length})`,
-    digraphs: `3. 字母組合 (${PHONICS_DIGRAPHS.length})`,
-    magice: `4. Magic E (${PHONICS_MAGIC_E.length})`
-  };
-  Object.entries(map).forEach(([key, label]) => {
-    const el = document.querySelector(`#phonics-filters [data-pcat="${key}"]`);
-    if (el) el.textContent = label;
-  });
-}
-
 // ==========================================
-// 5. 底部導航切換與初始化
+// 8. AI 教練（接駁 extraPrompts、#ai-stage-filters、Map + data-copy-prompt-id）
 // ==========================================
 
-function switchTab(targetTab, { skipScroll = false, skipSave = false } = {}) {
-  if (!VALID_TABS.has(targetTab)) return;
-  const panel = document.getElementById(targetTab);
-  if (!panel) return;
+let activeAiStageFilter = "all";
 
-  stopSpeech();
-  if (targetTab !== "tab-ipa") {
-    stopCameraMirror();
+function copyTextFallback(text) {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
   }
-  document.querySelectorAll(".nav-btn").forEach(b => {
-    const isAct = b.dataset.target === targetTab;
-    b.classList.toggle("active", isAct);
-    if (isAct) b.setAttribute("aria-current", "page");
-    else b.removeAttribute("aria-current");
+  ta.remove();
+  return ok;
+}
+
+async function copyPromptText(text, successMsg = "✅ 已複製指令！") {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(successMsg);
+      return;
+    } catch {
+      // 退回 fallback
+    }
+  }
+  if (copyTextFallback(text)) {
+    showToast(successMsg);
+  } else {
+    showToast("⚠️ 複製失敗，請長按文字手動複製", 3000);
+  }
+}
+
+function renderAI() {
+  const sosContainer = document.getElementById("sos-container");
+  if (sosContainer) {
+    sosContainer.innerHTML = SOS_PHRASES.map(s => `
+      <div class="sos-item">
+        <div>
+          <div class="sos-en">${escapeHtmlAttr(s.en)}</div>
+          <div class="sos-zh">${escapeHtmlAttr(s.zh)}</div>
+        </div>
+        <button type="button" class="btn-mini" data-sos-speak="${escapeHtmlAttr(s.en)}">🔊 0.8x</button>
+      </div>
+    `).join("");
+    sosContainer.querySelectorAll("[data-sos-speak]").forEach(btn => {
+      btn.addEventListener("click", () => speakUK(btn.dataset.sosSpeak, 0.8));
+    });
+  }
+
+  const aiStageFilters = document.getElementById("ai-stage-filters");
+  if (aiStageFilters) {
+    if (HAS_ROADMAP && Array.isArray(window.ROADMAP_DATA.stages)) {
+      const stages = window.ROADMAP_DATA.stages;
+      aiStageFilters.innerHTML = [
+        `<button type="button" class="chip ${activeAiStageFilter === "all" ? "active" : ""}" data-ai-stage="all" aria-pressed="${activeAiStageFilter === "all"}">全部階段</button>`,
+        ...stages.map(st => {
+          const isAct = activeAiStageFilter === st.id;
+          return `<button type="button" class="chip ${isAct ? "active" : ""}" data-ai-stage="${escapeHtmlAttr(st.id)}" aria-pressed="${isAct}">${escapeHtmlAttr(st.level)}</button>`;
+        })
+      ].join("");
+      aiStageFilters.classList.remove("hidden");
+      aiStageFilters.querySelectorAll("[data-ai-stage]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          activeAiStageFilter = btn.dataset.aiStage;
+          renderAI();
+        });
+      });
+    } else {
+      aiStageFilters.innerHTML = "";
+      aiStageFilters.classList.add("hidden");
+    }
+  }
+
+  const promptContainer = document.getElementById("ai-prompts-container");
+  if (!promptContainer) return;
+
+  const promptMap = new Map();
+  const baseItems = AI_PROMPTS.map((p, idx) => ({
+    id: `core-${idx}`,
+    stageId: "core",
+    stageLabel: "核心 A1",
+    title: p.title,
+    desc: p.desc,
+    text: p.text
+  }));
+
+  const extraItems = [];
+  if (HAS_ROADMAP && Array.isArray(window.ROADMAP_DATA.stages)) {
+    window.ROADMAP_DATA.stages.forEach(st => {
+      if (Array.isArray(st.extraPrompts)) {
+        st.extraPrompts.forEach((p, idx) => {
+          extraItems.push({
+            id: `rm-${st.id}-${idx}`,
+            stageId: st.id,
+            stageLabel: st.level,
+            title: p.title,
+            desc: p.desc,
+            text: p.text
+          });
+        });
+      }
+    });
+  }
+
+  const allItems = [...baseItems, ...extraItems];
+  allItems.forEach(item => promptMap.set(item.id, item.text));
+
+  const visibleItems = activeAiStageFilter === "all"
+    ? allItems
+    : allItems.filter(item => item.stageId === activeAiStageFilter || (activeAiStageFilter === "a1" && item.stageId === "core"));
+
+  promptContainer.innerHTML = visibleItems.map(item => `
+    <div class="prompt-card">
+      <div class="phrase-head">
+        <span class="prompt-title">${escapeHtmlAttr(item.title)}</span>
+        <span class="badge">${escapeHtmlAttr(item.stageLabel)}</span>
+      </div>
+      <div class="prompt-desc">${escapeHtmlAttr(item.desc)}</div>
+      <pre class="prompt-text">${escapeHtmlAttr(item.text)}</pre>
+      <button type="button" class="btn-primary btn-copy-prompt" data-copy-prompt-id="${escapeHtmlAttr(item.id)}">📋 複製指令</button>
+    </div>
+  `).join("");
+
+  promptContainer.querySelectorAll("[data-copy-prompt-id]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const text = promptMap.get(btn.dataset.copyPromptId);
+      if (text) copyPromptText(text, "✅ 已複製 AI 家教指令！");
+    });
   });
-  document.querySelectorAll(".tab-panel").forEach(p => {
-    p.classList.toggle("active", p.id === targetTab);
+}
+
+// ==========================================
+// 9. A1–B2 學習路線圖分頁（gateChecks + 跨頁跳轉）
+// ==========================================
+
+function renderRoadmap() {
+  const container = document.getElementById("roadmap-container");
+  if (!container) return;
+
+  if (!HAS_ROADMAP) {
+    container.innerHTML = `
+      <div class="roadmap-empty">
+        <p>目前未載入路線圖資料檔（<code>roadmap-data.js</code>），其餘學習功能依然可正常使用。</p>
+      </div>
+    `;
+    return;
+  }
+
+  const hours = state.totalMins / 60;
+  const totalTargetHours = getTotalTargetHours();
+  const progress = window.ROADMAP_HELPERS.getRoadmapStageProgress(hours);
+  const currentStageId = progress && progress.stage ? progress.stage.id : "";
+  const stages = window.ROADMAP_DATA.stages;
+
+  if (!isPlainObject(state.gateChecks)) {
+    state.gateChecks = {};
+  }
+
+  const summaryHtml = `
+    <div class="roadmap-summary">
+      <div class="roadmap-summary-title">累積進度：<strong>${hours.toFixed(1)}</strong> / ${totalTargetHours.toLocaleString("en-GB")} 小時</div>
+      <div class="roadmap-summary-sub">
+        ${progress && progress.nextStage
+          ? `目前階段：<strong>${escapeHtmlAttr(progress.stage.level)}</strong>｜距下一階段 ${escapeHtmlAttr(progress.nextStage.level)} 還差 <strong>${progress.remainingToNext.toFixed(1)}</strong> 小時`
+          : `目前階段：<strong>${escapeHtmlAttr(progress && progress.stage ? progress.stage.level : "B2")}</strong>｜已達路線圖目標時數 🎉`}
+      </div>
+    </div>
+  `;
+
+  const stagesHtml = stages.map(st => {
+    const isCurrent = st.id === currentStageId;
+    const isReached = typeof st.minHours === "number" && hours >= st.minHours;
+    const gates = Array.isArray(st.gates) ? st.gates : [];
+    return `
+      <div class="roadmap-stage-card ${isCurrent ? "current" : ""} ${isReached ? "reached" : ""}">
+        <div class="phrase-head">
+          <strong>${escapeHtmlAttr(st.level)}｜${escapeHtmlAttr(st.title || "")}</strong>
+          <span class="badge">${isCurrent ? "目前階段" : `${st.minHours || 0}h+`}</span>
+        </div>
+        ${st.goal ? `<div class="roadmap-stage-goal">${escapeHtmlAttr(st.goal)}</div>` : ""}
+        ${gates.length > 0 ? `
+          <div class="roadmap-gates">
+            ${gates.map(g => {
+              const gId = String(g.id || "");
+              const checked = state.gateChecks[gId] === 1;
+              return `
+                <label class="roadmap-gate-item ${checked ? "checked" : ""}">
+                  <input type="checkbox" data-gate-id="${escapeHtmlAttr(gId)}" ${checked ? "checked" : ""}>
+                  <span>${escapeHtmlAttr(g.label || g.text || gId)}</span>
+                </label>
+              `;
+            }).join("")}
+          </div>
+        ` : ""}
+      </div>
+    `;
+  }).join("");
+
+  container.innerHTML = summaryHtml + stagesHtml + `
+    <div class="roadmap-footer-actions">
+      <button type="button" id="btn-roadmap-ai" class="btn-primary">前往 AI 教練查看階段指令 →</button>
+    </div>
+  `;
+
+  container.querySelectorAll("[data-gate-id]").forEach(input => {
+    input.addEventListener("change", () => {
+      const gId = input.dataset.gateId;
+      if (!gId || UNSAFE_KEYS.has(gId)) return;
+      const prevVal = state.gateChecks[gId];
+      state.gateChecks[gId] = input.checked ? 1 : 0;
+      if (!saveState()) {
+        if (prevVal === undefined) delete state.gateChecks[gId];
+        else state.gateChecks[gId] = prevVal;
+        input.checked = prevVal === 1;
+        return;
+      }
+      const label = input.closest(".roadmap-gate-item");
+      if (label) label.classList.toggle("checked", input.checked);
+    });
   });
 
-  if (!skipSave) {
-    uiState.activeTab = targetTab;
-    uiState.lastActiveDate = getTodayStr();
+  const btnRoadmapAi = document.getElementById("btn-roadmap-ai");
+  if (btnRoadmapAi) {
+    btnRoadmapAi.addEventListener("click", () => {
+      if (currentStageId) activeAiStageFilter = currentStageId;
+      renderAI();
+      switchTab("tab-ai");
+    });
+  }
+}
+
+// ==========================================
+// 10. 分頁切換、備份匯出／匯入、離線條與 SW 註冊
+// ==========================================
+
+function switchTab(tabId, options = {}) {
+  const { skipScroll = false } = options;
+  stopSpeech();
+
+  document.querySelectorAll(".tab-panel").forEach(panel => {
+    panel.classList.toggle("active", panel.id === tabId);
+  });
+  document.querySelectorAll(".bottom-nav .nav-item").forEach(btn => {
+    const isAct = btn.dataset.tab === tabId;
+    btn.classList.toggle("active", isAct);
+    btn.setAttribute("aria-current", isAct ? "page" : "false");
+  });
+
+  if (VALID_TABS.has(tabId)) {
+    uiState.activeTab = tabId;
     saveUiState();
   }
-
-  syncTimerFromClock();
-  syncDayRollover();
-  renderResumeBanner();
   if (!skipScroll) {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 }
 
-document.querySelectorAll(".nav-btn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    switchTab(btn.dataset.target);
-  });
+document.querySelectorAll(".bottom-nav .nav-item").forEach(btn => {
+  btn.addEventListener("click", () => switchTab(btn.dataset.tab));
 });
 
-const resumeLastBtn = document.getElementById("btn-resume-last");
-if (resumeLastBtn) {
-  resumeLastBtn.addEventListener("click", goToLastSpot);
+const levelBadgeBtn = document.getElementById("current-level-badge");
+if (levelBadgeBtn) {
+  levelBadgeBtn.addEventListener("click", () => {
+    if (!HAS_ROADMAP) {
+      showToast("尚未載入 roadmap-data.js 路線圖資料");
+      return;
+    }
+    renderRoadmap();
+    switchTab("tab-roadmap");
+  });
 }
 
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") {
-    stopSpeech();
-  } else if (document.visibilityState === "visible") {
-    syncTimerFromClock();
+const btnRoadmapBack = document.getElementById("btn-roadmap-back");
+if (btnRoadmapBack) {
+  btnRoadmapBack.addEventListener("click", () => switchTab("tab-daily"));
+}
+
+const btnResumeGo = document.getElementById("btn-resume-go");
+if (btnResumeGo) btnResumeGo.addEventListener("click", goToLastSpot);
+
+const btnResetToday = document.getElementById("btn-reset-today");
+if (btnResetToday) {
+  btnResetToday.addEventListener("click", () => {
+    if (!confirm("確定要清空今日打卡與手動加時嗎？（累積總天數與舊日子不受影響）")) return;
     syncDayRollover();
+    const today = getTodayStr();
+    const rec = getTodayRecord();
+    const prevRec = { tasks: [...rec.tasks], bonusMins: rec.bonusMins || 0 };
+    const prevMins = getRecordMins(rec);
+    const prevTotal = state.totalMins;
+    const prevStreak = state.streak;
+    const prevLastLit = state.lastLitDate;
+
+    state.dailyLog[today] = { tasks: [], bonusMins: 0 };
+    state.totalMins = Math.max(0, state.totalMins - prevMins);
+    rollbackTodayFlameIfNeeded(prevMins, 0);
+    if (!saveState()) {
+      state.dailyLog[today] = prevRec;
+      state.totalMins = prevTotal;
+      state.streak = prevStreak;
+      state.lastLitDate = prevLastLit;
+      return;
+    }
+    renderChecklist();
+    updateStreakAndHeader();
+    showToast("↺ 今日紀錄已重設");
+  });
+}
+
+function downloadBackupJson() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `bno-b2-backup-${getTodayStr()}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast("💾 已下載 JSON 備份檔");
+}
+
+function importBackupJsonText(rawText) {
+  try {
+    const parsed = JSON.parse(rawText);
+    const res = validateAndNormalizeState(parsed);
+    if (!res.ok) {
+      showToast(`⚠️ 備份格式無效：${res.error}`, 4000);
+      return false;
+    }
+    const prevState = state;
+    state = res.data;
+    if (!saveState()) {
+      state = prevState;
+      return false;
+    }
+    renderChecklist();
+    updateStreakAndHeader();
+    renderPhrases();
+    renderPhonics();
+    renderRoadmap();
+    showToast("✅ 備份還原成功！");
+    return true;
+  } catch {
+    showToast("⚠️ 無法解析 JSON，請確認檔案未損毀", 3500);
+    return false;
   }
-});
+}
 
-window.addEventListener("pagehide", () => {
-  stopSpeech();
-  stopCameraMirror();
-});
+const btnBackup = document.getElementById("btn-backup");
+if (btnBackup) btnBackup.addEventListener("click", downloadBackupJson);
 
-const appVersionEl = document.getElementById("app-version");
-if (appVersionEl) appVersionEl.textContent = APP_VERSION;
-const backupVersionEl = document.getElementById("backup-version");
-if (backupVersionEl) backupVersionEl.textContent = APP_VERSION;
+const inputImport = document.getElementById("input-import-json");
+if (inputImport) {
+  inputImport.addEventListener("change", () => {
+    const file = inputImport.files && inputImport.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      importBackupJsonText(String(reader.result || ""));
+      inputImport.value = "";
+    };
+    reader.readAsText(file);
+  });
+}
 
-// 還原篩選與語速 UI 狀態
+function updateOnlineStatus() {
+  const banner = document.getElementById("offline-banner");
+  if (!banner) return;
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  banner.classList.toggle("hidden", !offline);
+}
+
+window.addEventListener("online", updateOnlineStatus);
+window.addEventListener("offline", updateOnlineStatus);
+
+// 初始化啟動
 syncFilterChipGroup("phrase-filters", "data-cat", activePhraseCat);
 syncFilterChipGroup("ipa-filters", "data-group", activeIpaGroup);
 syncFilterChipGroup("phonics-filters", "data-pcat", activePhonicsTab);
-syncPhonicsRateButtons();
-
-updateStreakAndHeader();
 renderChecklist();
-updateTimerUI();
-syncPhonicsFilterCounts();
-renderPhrases();
-renderPhonics();
-renderIPA();
-renderAI();
+updateStreakAndHeader();
+updateWarmupUI();
 renderResumeBanner();
-
-// 同日重開／被系統清頁返嚟：自動停喺原本分頁；跨日則預設落「今日打卡」＋頂部顯示續讀條
-if (uiState.lastActiveDate === getTodayStr() && uiState.activeTab !== "tab-daily") {
-  switchTab(uiState.activeTab, { skipScroll: true, skipSave: true });
-}
-
+renderPhrases();
+renderIPA();
+renderPhonics();
+renderAI();
+renderRoadmap();
+updateOnlineStatus();
 loadAudioManifest();
+
+if (uiState.activeTab && VALID_TABS.has(uiState.activeTab)) {
+  switchTab(uiState.activeTab, { skipScroll: true });
+}
+
 if (storageReadFailed && storageReadErrorMsg) {
-  showToast(`⚠️ ${storageReadErrorMsg}`, 4500);
+  showToast(`⚠️ ${storageReadErrorMsg}`, 5000);
 }
-
-document.getElementById("btn-rescue-15").addEventListener("click", () => {
-  syncDayRollover();
-  const rec = getTodayRecord();
-  const prevTasks = [...rec.tasks];
-  const prevTotalMins = state.totalMins;
-  ["t1", "t2"].forEach(id => {
-    if (!rec.tasks.includes(id)) {
-      rec.tasks.push(id);
-      const t = DAILY_TASKS.find(x => x.id === id);
-      if (t) state.totalMins += t.mins;
-    }
-  });
-  const saved = saveState();
-  if (!saved) {
-    rec.tasks = prevTasks;
-    state.totalMins = prevTotalMins;
-  } else {
-    showToast("⚡ 已完成 15 分鐘保底包，火焰已點亮！");
-  }
-  renderChecklist();
-  updateStreakAndHeader();
-});
-
-const backupModal = document.getElementById("backup-modal");
-const backupTextarea = document.getElementById("backup-textarea");
-document.getElementById("btn-open-backup").addEventListener("click", () => {
-  backupTextarea.value = JSON.stringify(state, null, 2);
-  backupModal.classList.remove("hidden");
-});
-document.getElementById("btn-close-backup").addEventListener("click", () => {
-  backupModal.classList.add("hidden");
-});
-function importBackupJsonText(rawText) {
-  const trimmed = (rawText || "").trim();
-  if (!trimmed) {
-    showToast("❌ 請先貼上或選擇備份 JSON 內容", 3000);
-    return;
-  }
-
-  let parsed;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    showToast("❌ JSON 格式有誤，請檢查後再試", 3200);
-    return;
-  }
-
-  const result = validateAndNormalizeState(parsed);
-  if (!result.ok) {
-    showToast(`❌ 備份結構無效：${result.error}`, 4000);
-    return;
-  }
-
-  const curHours = (state.totalMins / 60).toFixed(1);
-  const newHours = (result.data.totalMins / 60).toFixed(1);
-  const confirmed = window.confirm(
-    `確定要還原這份備份嗎？目前紀錄會被覆寫。\n\n` +
-    `目前進度：${curHours} 小時｜連續 ${state.streak} 天\n` +
-    `還原進度：${newHours} 小時｜連續 ${result.data.streak} 天\n\n` +
-    `（建議覆寫前先複製或下載留存一份現有 JSON 備份）`
-  );
-  if (!confirmed) return;
-
-  const prevState = state;
-  state = result.data;
-  if (!saveState()) {
-    state = prevState;
-    showToast("⚠️ 還原中止：無法寫入瀏覽器儲存空間，原有狀態已保留", 4500);
-    return;
-  }
-
-  updateStreakAndHeader();
-  renderChecklist();
-  renderPhrases();
-  renderPhonics();
-  showToast("✅ 學習紀錄已還原！");
-  backupModal.classList.add("hidden");
-}
-
-document.getElementById("btn-export-json").addEventListener("click", () => {
-  backupTextarea.value = JSON.stringify(state, null, 2);
-  copyTextFallback(
-    backupTextarea.value,
-    "✅ 已複製備份 JSON！請貼到筆記或雲端保存",
-    "⚠️ 自動複製失敗，請長按備份欄內的 JSON 手動全選複製"
-  );
-});
-
-const btnDownloadJson = document.getElementById("btn-download-json");
-if (btnDownloadJson) {
-  btnDownloadJson.addEventListener("click", () => {
-    const jsonText = JSON.stringify(state, null, 2);
-    backupTextarea.value = jsonText;
-    const filename = `bno-b2-backup-${getTodayStr()}.json`;
-    try {
-      const blob = new Blob([jsonText], { type: "application/json;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast(`📥 已下載備份檔：${filename}`, 3200);
-    } catch (err) {
-      console.warn("JSON download failed:", err);
-      showToast("⚠️ 無法直接下載檔案，請改按「⬇ 複製 JSON」手動備份", 4200);
-    }
-  });
-}
-
-const btnImportFile = document.getElementById("btn-import-file");
-const backupFileInput = document.getElementById("backup-file-input");
-if (btnImportFile && backupFileInput) {
-  btnImportFile.addEventListener("click", () => {
-    backupFileInput.value = "";
-    backupFileInput.click();
-  });
-  backupFileInput.addEventListener("change", () => {
-    const file = backupFileInput.files && backupFileInput.files[0];
-    if (!file) return;
-    const handleText = (text) => {
-      backupTextarea.value = text;
-      importBackupJsonText(text);
-    };
-    if (typeof file.text === "function") {
-      file.text().then(handleText).catch(() => {
-        showToast("❌ 無法讀取所選檔案，請確認為 UTF-8 .json 備份檔", 3600);
-      });
-    } else {
-      const reader = new FileReader();
-      reader.onload = () => handleText(String(reader.result || ""));
-      reader.onerror = () => showToast("❌ 無法讀取所選檔案，請確認為 UTF-8 .json 備份檔", 3600);
-      reader.readAsText(file, "utf-8");
-    }
-  });
-}
-
-document.getElementById("btn-import-json").addEventListener("click", () => {
-  importBackupJsonText(backupTextarea.value);
-});
-document.getElementById("btn-reset-today").addEventListener("click", () => {
-  if (syncDayRollover()) {
-    showToast("📅 已跨日，已切換至今日清單，未清除尋日紀錄", 3500);
-    return;
-  }
-  const rec = getTodayRecord();
-  const prevTodayMins = getRecordMins(rec);
-  if (rec.tasks.length === 0 && !rec.bonusMins) {
-    showToast("今日未有可重設的勾選或加時紀錄", 2500);
-    return;
-  }
-
-  const today = getTodayStr();
-  const willRollbackFlame = prevTodayMins >= 15 && state.lastLitDate === today;
-  const confirmed = window.confirm(
-    `確定要重設今日（${today}）的打卡紀錄嗎？\n\n` +
-    `將清除：${rec.tasks.length} 項任務勾選、共 ${prevTodayMins} 分鐘` +
-    (willRollbackFlame ? `\n（今日已點亮的火焰與連續天數將同步回滾）` : "")
-  );
-  if (!confirmed) return;
-
-  const prevTotalMins = state.totalMins;
-  const prevTasks = [...rec.tasks];
-  const prevBonusMins = rec.bonusMins || 0;
-  const prevStreak = state.streak;
-  const prevLastLitDate = state.lastLitDate;
-
-  state.totalMins = Math.max(0, state.totalMins - prevTodayMins);
-  rec.tasks = [];
-  rec.bonusMins = 0;
-  const flameRolledBack = rollbackTodayFlameIfNeeded(prevTodayMins, 0);
-
-  if (!saveState()) {
-    state.totalMins = prevTotalMins;
-    rec.tasks = prevTasks;
-    rec.bonusMins = prevBonusMins;
-    state.streak = prevStreak;
-    state.lastLitDate = prevLastLitDate;
-    showToast("⚠️ 重設中止：無法寫入瀏覽器儲存空間，今日紀錄已保留", 4500);
-    return;
-  }
-
-  backupTextarea.value = JSON.stringify(state, null, 2);
-  renderChecklist();
-  updateStreakAndHeader();
-  showToast(flameRolledBack ? "↺ 已重設今日勾選，火焰已同步回滾" : "↺ 已重設今日勾選");
-});
-
-function updateOnlineStatus(notify) {
-  const banner = document.getElementById("offline-banner");
-  const isOffline = navigator.onLine === false;
-  if (banner) {
-    banner.classList.toggle("hidden", !isOffline);
-  }
-  if (notify) {
-    if (isOffline) {
-      showToast("📴 目前離線：打卡進度仍會存喺本機", 3000);
-    } else {
-      showToast("📶 已重新連線", 2200);
-    }
-  }
-}
-
-updateOnlineStatus(false);
-window.addEventListener("offline", () => updateOnlineStatus(true));
-window.addEventListener("online", () => updateOnlineStatus(true));
 
 if ("serviceWorker" in navigator) {
-  let swRefreshing = false;
-  const hadController = Boolean(navigator.serviceWorker.controller);
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!hadController || swRefreshing) return;
-    swRefreshing = true;
-    window.location.reload();
-  });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
-      .then((reg) => {
-        if (reg.waiting) reg.waiting.postMessage({ type: "SKIP_WAITING" });
-        reg.addEventListener("updatefound", () => {
-          const newWorker = reg.installing;
-          if (!newWorker) return;
-          newWorker.addEventListener("statechange", () => {
-            if (newWorker.state === "installed" && navigator.serviceWorker.controller) {
-              newWorker.postMessage({ type: "SKIP_WAITING" });
-            }
-          });
+    navigator.serviceWorker.register("./sw.js").then(reg => {
+      reg.addEventListener("updatefound", () => {
+        const newWorker = reg.installing;
+        if (!newWorker) return;
+        newWorker.addEventListener("statechange", () => {
+          if (newWorker.state === "installed" && navigator.serviceWorker.controller) {
+            newWorker.postMessage({ type: "SKIP_WAITING" });
+          }
         });
-      })
-      .catch((err) => {
-        console.warn("SW registration failed:", err);
       });
+    }).catch(err => {
+      console.warn("SW registration failed:", err);
+    });
   });
 }

@@ -1,15 +1,16 @@
-// 版本：v2026-12-21-m（底稿：v2026-12-21-l）— 升級快取至 v2026-12-21-m（儲存失敗回滾、離線提示條、下載/匯入 .json 備份檔、漏日友善進度，連 26 粒純音 MP3）
+// 版本：v2026-12-21-n（底稿：v2026-12-21-m）— 升級快取至 v2026-12-21-n 並納入 roadmap-data.js
 const CACHE_PREFIX = "bno-b2-cache-";
-const CACHE_NAME = "bno-b2-cache-v2026-12-21-m";
+const CACHE_NAME = "bno-b2-cache-v2026-12-21-n";
 const NETWORK_TIMEOUT_MS = 2500;
 const PHONICS_MANIFEST_URL = "./audio/phonics/manifest.json";
 
 const CORE_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=2026-12-21-m",
-  "./app.js?v=2026-12-21-m",
-  "./manifest.json?v=2026-12-21-m"
+  "./style.css?v=2026-12-21-n",
+  "./roadmap-data.js?v=2026-12-21-n",
+  "./app.js?v=2026-12-21-n",
+  "./manifest.json?v=2026-12-21-n"
 ];
 
 function isExpectedContentType(pathOrKey, res) {
@@ -65,9 +66,8 @@ async function precacheOne(cache, url) {
 }
 
 async function precacheOptionalPhonics(cache) {
-  // Best-effort：未上傳音檔時唔會導致 SW install 失敗；已上傳則離線即時播得到
   try {
-    const res = await fetch(`${PHONICS_MANIFEST_URL}?v=2026-12-21-m`, { cache: "no-cache" });
+    const res = await fetch(`${PHONICS_MANIFEST_URL}?v=2026-12-21-n`, { cache: "no-cache" });
     if (!isUsableResponse(PHONICS_MANIFEST_URL, res)) return;
     const data = await res.clone().json();
     await putCleanResponse(cache, PHONICS_MANIFEST_URL, res.clone());
@@ -81,14 +81,14 @@ async function precacheOptionalPhonics(cache) {
 
     const targets = [];
     if (Array.isArray(data.letters)) {
-      data.letters.forEach((item) => {
+      data.letters.forEach(item => {
         if (typeof item === "string" && item.trim()) {
           targets.push(`${baseUrl}/${letterPrefix}${item.trim().toLowerCase()}.mp3`);
         }
       });
     }
     if (Array.isArray(data.words)) {
-      data.words.forEach((item) => {
+      data.words.forEach(item => {
         if (typeof item === "string" && item.trim()) {
           targets.push(`${baseUrl}/${wordPrefix}${item.trim().toLowerCase()}.mp3`);
         }
@@ -98,19 +98,19 @@ async function precacheOptionalPhonics(cache) {
     const BATCH_SIZE = 6;
     for (let i = 0; i < targets.length; i += BATCH_SIZE) {
       const slice = targets.slice(i, i + BATCH_SIZE);
-      await Promise.allSettled(slice.map((url) => precacheOne(cache, url)));
+      await Promise.allSettled(slice.map(url => precacheOne(cache, url)));
     }
   } catch {
     // 無 manifest 或離線時靜默略過
   }
 }
 
-self.addEventListener("install", (event) => {
+self.addEventListener("install", event => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
       try {
-        await Promise.all(CORE_ASSETS.map((url) => precacheOne(cache, url)));
+        await Promise.all(CORE_ASSETS.map(url => precacheOne(cache, url)));
       } catch (err) {
         await caches.delete(CACHE_NAME);
         throw err;
@@ -121,21 +121,21 @@ self.addEventListener("install", (event) => {
   );
 });
 
-self.addEventListener("activate", (event) => {
+self.addEventListener("activate", event => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys();
       await Promise.all(
         keys
-          .filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME)
-          .map((k) => caches.delete(k))
+          .filter(k => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME)
+          .map(k => caches.delete(k))
       );
       await self.clients.claim();
     })()
   );
 });
 
-self.addEventListener("message", (event) => {
+self.addEventListener("message", event => {
   if (event.data && event.data.type === "SKIP_WAITING") {
     self.skipWaiting();
   }
@@ -171,8 +171,7 @@ async function persistResponse(req, url, isNavigate, resClone) {
       return;
     }
     await putCleanResponse(cache, req, resClone);
-  } catch {
-  }
+  } catch {}
 }
 
 function buildOfflineResponse(isNavigate) {
@@ -202,22 +201,14 @@ async function handleAudioRangeRequest(req) {
       return buildOfflineResponse(false);
     }
   }
-
   const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
-  if (!match) {
-    return cached;
-  }
-
+  if (!match) return cached;
   const buf = await cached.arrayBuffer();
   const total = buf.byteLength;
   const startStr = match[1];
   const endStr = match[2];
-  let start;
-  let end;
-
-  if (startStr === "" && endStr === "") {
-    return cached;
-  }
+  let start, end;
+  if (startStr === "" && endStr === "") return cached;
   if (startStr === "") {
     const suffixLen = Number(endStr);
     start = Math.max(0, total - suffixLen);
@@ -226,7 +217,6 @@ async function handleAudioRangeRequest(req) {
     start = Number(startStr);
     end = endStr ? Math.min(Number(endStr), total - 1) : total - 1;
   }
-
   if (!Number.isFinite(start) || !Number.isFinite(end) || start >= total || start > end) {
     return new Response(null, {
       status: 416,
@@ -234,40 +224,29 @@ async function handleAudioRangeRequest(req) {
       headers: { "content-range": `bytes */${total}` }
     });
   }
-
   const sliced = buf.slice(start, end + 1);
   const headers = new Headers();
   headers.set("content-type", cached.headers.get("content-type") || "audio/mpeg");
   headers.set("content-length", String(sliced.byteLength));
   headers.set("content-range", `bytes ${start}-${end}/${total}`);
   headers.set("accept-ranges", "bytes");
-  return new Response(sliced, {
-    status: 206,
-    statusText: "Partial Content",
-    headers
-  });
+  return new Response(sliced, { status: 206, statusText: "Partial Content", headers });
 }
 
-self.addEventListener("fetch", (event) => {
+self.addEventListener("fetch", event => {
   const req = event.request;
   if (req.method !== "GET") return;
-
   const url = new URL(req.url);
   if (url.protocol !== "http:" && url.protocol !== "https:") return;
   if (url.origin !== self.location.origin) return;
   if (url.pathname === self.location.pathname) return;
 
   const isAudioMp3 = url.pathname.toLowerCase().endsWith(".mp3");
-
-  // 處理 iOS Safari / Android Chrome 對 MP3 的 Range 請求，離線依然可播
   if (req.headers.has("range")) {
-    if (isAudioMp3) {
-      event.respondWith(handleAudioRangeRequest(req));
-    }
+    if (isAudioMp3) event.respondWith(handleAudioRangeRequest(req));
     return;
   }
 
-  // 靜態 MP3 採用 Cache-First：離線或弱網免等 2.5s timeout
   if (isAudioMp3) {
     event.respondWith(
       (async () => {
@@ -291,16 +270,10 @@ self.addEventListener("fetch", (event) => {
 
   const isNavigate = req.mode === "navigate" || req.destination === "document";
   const checkTarget = isNavigate ? "./index.html" : url.pathname;
-  const fetchInit = {
-    cache: "no-cache",
-    credentials: "same-origin",
-    redirect: "follow"
-  };
+  const fetchInit = { cache: "no-cache", credentials: "same-origin", redirect: "follow" };
 
   let resolveBg;
-  const bgPromise = new Promise((resolve) => {
-    resolveBg = resolve;
-  });
+  const bgPromise = new Promise(resolve => { resolveBg = resolve; });
   event.waitUntil(bgPromise);
 
   const networkAttempt = (async () => {
@@ -328,25 +301,17 @@ self.addEventListener("fetch", (event) => {
         const result = await networkAttempt;
         return result.response || buildOfflineResponse(isNavigate);
       }
-
       let timerId = null;
-      const timeoutFallback = new Promise((resolve) => {
+      const timeoutFallback = new Promise(resolve => {
         timerId = setTimeout(() => resolve({ timedOut: true }), NETWORK_TIMEOUT_MS);
       });
-
       const winner = await Promise.race([
-        networkAttempt.then((r) => ({ timedOut: false, result: r })),
+        networkAttempt.then(r => ({ timedOut: false, result: r })),
         timeoutFallback
       ]);
-
       if (timerId !== null) clearTimeout(timerId);
-
-      if (winner.timedOut) {
-        return cached;
-      }
-      if (winner.result.ok && winner.result.response) {
-        return winner.result.response;
-      }
+      if (winner.timedOut) return cached;
+      if (winner.result.ok && winner.result.response) return winner.result.response;
       return cached;
     })()
   );
