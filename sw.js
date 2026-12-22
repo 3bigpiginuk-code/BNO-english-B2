@@ -1,16 +1,16 @@
-// 版本：v2026-12-21-n（底稿：v2026-12-21-m）— 升級快取至 v2026-12-21-n 並納入 roadmap-data.js
+// 版本：v2026-12-21-o（底稿：v2026-12-21-n）— 升級快取至 v2026-12-21-o（對齊 style.css 選擇器、補齊 index.html 與 PWA metadata，統一 ?v=2026-12-21-o）
 const CACHE_PREFIX = "bno-b2-cache-";
-const CACHE_NAME = "bno-b2-cache-v2026-12-21-n";
+const CACHE_NAME = "bno-b2-cache-v2026-12-21-o";
 const NETWORK_TIMEOUT_MS = 2500;
 const PHONICS_MANIFEST_URL = "./audio/phonics/manifest.json";
 
 const CORE_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=2026-12-21-n",
-  "./roadmap-data.js?v=2026-12-21-n",
-  "./app.js?v=2026-12-21-n",
-  "./manifest.json?v=2026-12-21-n"
+  "./style.css?v=2026-12-21-o",
+  "./roadmap-data.js?v=2026-12-21-o",
+  "./app.js?v=2026-12-21-o",
+  "./manifest.json?v=2026-12-21-o"
 ];
 
 function isExpectedContentType(pathOrKey, res) {
@@ -67,7 +67,7 @@ async function precacheOne(cache, url) {
 
 async function precacheOptionalPhonics(cache) {
   try {
-    const res = await fetch(`${PHONICS_MANIFEST_URL}?v=2026-12-21-n`, { cache: "no-cache" });
+    const res = await fetch(`${PHONICS_MANIFEST_URL}?v=2026-12-21-o`, { cache: "no-cache" });
     if (!isUsableResponse(PHONICS_MANIFEST_URL, res)) return;
     const data = await res.clone().json();
     await putCleanResponse(cache, PHONICS_MANIFEST_URL, res.clone());

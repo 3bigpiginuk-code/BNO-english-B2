@@ -1,193 +1,260 @@
 <!DOCTYPE html>
-<html lang="zh-HK">
+<!-- 版本：v2026-12-21-o（底稿：v2026-12-21-m 完整版）— 保留齊 20 字 CVC、口型鏡、A/B 對比、完整備份視窗，並接入 A1–B2 學習路線圖（roadmap-data.js）與階段化 AI 指令篩選 -->
+<html lang="zh-Hant">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#1e3a8a">
-  <title>BNO 英語 A1→B2 每日打卡（v2026-12-21-n）</title>
-  <link rel="manifest" href="./manifest.json">
-  <link rel="stylesheet" href="./style.css?v=2026-12-21-n">
+  <meta name="description" content="從零基礎到 Trinity GESE Grade 7 的每日打卡、英式句型、自然拼讀、粵語糾音與 A1–B2 學習路線圖 App">
+  <meta name="theme-color" content="#1e3a8a" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b1120" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="B2英語通關">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>BNO 4年英語 B2 通關</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='110' fill='%231e3a8a'/%3E%3Ctext x='50%25' y='46%25' font-size='180' text-anchor='middle' dominant-baseline='middle' fill='%23ffffff' font-family='sans-serif' font-weight='bold'%3EB2%3C/text%3E%3Ctext x='50%25' y='74%25' font-size='64' text-anchor='middle' dominant-baseline='middle' fill='%23fbbf24' font-family='sans-serif' font-weight='bold'%3EUK GESE 7%3C/text%3E%3C/svg%3E">
+  <link rel="manifest" href="./manifest.json?v=2026-12-21-o">
+  <link rel="stylesheet" href="./style.css?v=2026-12-21-o">
 </head>
 <body>
-  <div id="offline-banner" class="offline-banner hidden" role="status" aria-live="polite">
-    ⚠️ 目前處於離線狀態：本地打卡與紀錄照常運作，靜態音檔或外部連結可能暫時無法載入。
-  </div>
-
   <header class="app-header">
     <div class="header-top">
-      <div class="brand-wrap">
-        <button type="button" id="current-level-badge" class="level-badge" title="點擊查看 A1–B2 學習路線圖">A1 破冰起步期</button>
-        <div id="streak-badge" class="streak-badge" title="連續達標天數">
-          <span id="streak-icon">🔥</span>
-          <span id="streak-prefix" class="hidden">累積 </span>
-          <span id="streak-count">0</span>
-          <span> 天</span>
-        </div>
+      <div>
+        <h1><span aria-hidden="true">🇬🇧</span> BNO 4年英語 B2 通關</h1>
+        <p class="subtitle">CEFR A1 → Trinity GESE Grade 7 <span id="app-version" class="version-tag">v2026-12-21-o</span></p>
       </div>
       <div class="header-actions">
-        <button type="button" id="btn-backup" class="btn-icon" title="下載 JSON 備份檔" aria-label="下載備份">💾</button>
-        <label class="btn-icon" for="input-import-json" title="匯入 JSON 備份檔" aria-label="匯入備份">
-          📂
-          <input type="file" id="input-import-json" accept="application/json,.json" class="sr-only">
-        </label>
+        <div id="streak-badge" class="streak-badge" title="每日完成至少 15 分鐘即可延續火焰">
+          <span id="streak-icon" class="fire" aria-hidden="true">🔥</span>
+          <span id="streak-prefix" class="hidden">累積 </span><span id="streak-count">0</span> 天
+        </div>
+        <button type="button" id="btn-open-backup" class="icon-btn" title="備份與還原紀錄" aria-label="備份與還原紀錄"><span aria-hidden="true">💾</span></button>
       </div>
     </div>
 
-    <div class="progress-summary">
+    <div class="progress-card">
       <div class="progress-row">
-        <span>今日進度：<strong id="today-mins">0</strong> / 60 分鐘</span>
-        <span id="daily-status" class="status-pill">距保底還差 15 分鐘</span>
+        <span>今日學習：<strong id="today-mins">0</strong> / 60 分鐘</span>
+        <span id="daily-status" class="status-pill" aria-live="polite">距保底還差 15 分鐘｜本週 0/7 天</span>
       </div>
-      <div class="progress-track">
-        <div id="today-bar" class="progress-fill" style="width: 0%;"></div>
+      <div class="progress-bar-bg" aria-hidden="true">
+        <div id="today-bar" class="progress-bar-fill" style="width: 0%"></div>
       </div>
 
-      <div class="progress-row total-row">
-        <span>累積總時數：<strong id="total-hours">0.0</strong> / 1,460 小時</span>
+      <div class="milestone-row">
+        <span>4年累積：<strong id="total-hours">0.0</strong> / 1,460 小時</span>
+        <button type="button" id="current-level-badge" class="level-tag level-tag-btn" aria-controls="tab-roadmap" title="查看 A1–B2 學習路線圖">A1 破冰起步期 🗺️</button>
       </div>
-      <div class="progress-track track-sm">
-        <div id="total-bar" class="progress-fill fill-accent" style="width: 0%;"></div>
+      <div class="progress-bar-bg small" aria-hidden="true">
+        <div id="total-bar" class="progress-bar-fill gold" style="width: 0%"></div>
       </div>
     </div>
   </header>
 
   <main class="app-main">
-    <section id="resume-card" class="card resume-card hidden" aria-label="上次練習位置">
-      <div class="resume-info">
-        <div id="resume-label" class="resume-label">上次練習</div>
-        <div id="resume-time" class="resume-time">撳「繼續」即刻接返</div>
+    <div id="offline-banner" class="offline-banner hidden" role="status" aria-live="polite">
+      <span class="offline-icon" aria-hidden="true">📴</span>
+      <span>目前離線中：打卡紀錄仍會妥善存喺本機，已快取嘅 26 粒純音 MP3 可照常播放。</span>
+    </div>
+    <noscript>
+      <div class="card">
+        <p class="helper-text">此學習 App 需要開啟瀏覽器 JavaScript 才能載入每日清單、發音與本機進度紀錄。</p>
       </div>
-      <button type="button" id="btn-resume-go" class="btn-primary btn-sm">繼續 →</button>
+    </noscript>
+
+    <section id="tab-daily" class="tab-panel active" aria-labelledby="heading-daily">
+      <div id="resume-card" class="resume-banner hidden" role="region" aria-label="上次練習進度">
+        <div class="resume-info">
+          <div class="resume-kicker"><span aria-hidden="true">📍</span> 上次停喺邊</div>
+          <div id="resume-label" class="resume-label"></div>
+          <div id="resume-time" class="resume-time"></div>
+        </div>
+        <button type="button" id="btn-resume-last" class="btn btn-primary resume-go-btn">繼續 →</button>
+      </div>
+
+      <div class="card timer-card">
+        <div class="card-header">
+          <h2 id="heading-daily"><span aria-hidden="true">🪞</span> 5 分鐘鏡前口型熱身操</h2>
+          <span class="badge-blue">覆蓋 15 個易錯音標</span>
+        </div>
+        <div class="timer-display" id="warmup-timer" role="timer" aria-label="5 分鐘熱身倒數計時">05:00</div>
+        <div class="warmup-guide" id="warmup-step-text">
+          第 1 分鐘：放鬆下巴，輕吐中央弱讀 /ə/（water, about）與英式滑音 /əʊ/（go, cold）
+        </div>
+        <div class="timer-controls">
+          <button type="button" id="btn-timer-toggle" class="btn btn-primary">▶ 開始熱身</button>
+          <button type="button" id="btn-timer-reset" class="btn btn-outline">↺ 重設</button>
+          <button type="button" id="btn-warmup-done" class="btn btn-success" title="自動勾選今日 t1 任務（+10 分鐘，防重複計時）">✓ 完成 (記 t1 +10分)</button>
+        </div>
+      </div>
+
+      <div class="section-title-row">
+        <h2><span aria-hidden="true">📋</span> 每日 60 分鐘執行清單</h2>
+        <div class="inline-btns">
+          <button type="button" id="btn-rescue-15" class="btn-mini" title="一鍵勾選晨間兩項任務（10+5 分鐘）點亮今日火焰">⚡ 15分保底包</button>
+          <button type="button" id="btn-bonus-mins" class="btn-mini" title="額外記錄 10 分鐘聽說練習">+10分</button>
+        </div>
+      </div>
+      <div id="daily-minplan-hint" class="roadmap-minplan hidden" role="note" aria-label="當前階段保底建議"></div>
+      <div id="checklist-container" class="stack-list"></div>
     </section>
 
-    <section id="tab-daily" class="tab-panel active" aria-label="今日打卡">
-      <div class="card warmup-card">
-        <div class="card-head">
-          <h2>🪞 5 分鐘鏡前熱身</h2>
-          <span id="warmup-display" class="timer-display">05:00</span>
-        </div>
-        <div id="warmup-tip" class="warmup-tip"></div>
-        <div class="warmup-controls">
-          <button type="button" id="btn-warmup-start" class="btn-primary btn-sm">開始</button>
-          <button type="button" id="btn-warmup-reset" class="btn-mini">重設</button>
-          <button type="button" id="btn-warmup-done" class="btn-mini">✓ 完成 (記 t1 +10分)</button>
-        </div>
+    <section id="tab-phrases" class="tab-panel" aria-labelledby="heading-phrases">
+      <div class="section-title-row">
+        <h2 id="heading-phrases"><span aria-hidden="true">💬</span> 英國生活高頻句型庫</h2>
+        <span class="mastered-counter">已實戰：<strong id="mastered-count">0</strong>/15</span>
+      </div>
+      <p class="helper-text">點替換詞即時聽音；按「📋」複製句型後可貼去 Gemini Live 練造句。</p>
+
+      <div class="filter-scroll" id="phrase-filters" role="group" aria-label="句型分類篩選">
+        <button type="button" class="chip active" data-cat="all" aria-pressed="true">全部 (15)</button>
+        <button type="button" class="chip" data-cat="supermarket" aria-pressed="false">超市採購</button>
+        <button type="button" class="chip" data-cat="school" aria-pressed="false">學校接送</button>
+        <button type="button" class="chip" data-cat="gp" aria-pressed="false">GP 診所</button>
+        <button type="button" class="chip" data-cat="home" aria-pressed="false">居家快遞</button>
+        <button type="button" class="chip" data-cat="polite" aria-pressed="false">萬用禮貌</button>
       </div>
 
-      <div class="card">
-        <div class="card-head">
-          <h2>📋 今日學習清單</h2>
-          <div class="quick-time-actions">
-            <button type="button" id="btn-bonus-mins" class="btn-mini">+5分</button>
-            <button type="button" id="btn-rescue-15" class="btn-mini">補齊保底 15分</button>
+      <div id="phrases-container" class="stack-list"></div>
+    </section>
+
+    <section id="tab-phonics" class="tab-panel" aria-labelledby="heading-phonics">
+      <div class="card phonics-hero-card">
+        <div class="card-header">
+          <div>
+            <h2 id="heading-phonics"><span aria-hidden="true">🔤</span> 英式自然拼讀 Phonics</h2>
+            <p class="helper-text">跟足英國 SATPIN 順序學拼讀：單字母 → CVC → 字母組合 → Magic E</p>
           </div>
+          <span id="phonics-progress-pill" class="count-pill badge-blue">已熟練 0 / 83</span>
         </div>
-        <div id="checklist-container" class="checklist-container"></div>
-        <div class="card-footer-actions">
-          <button type="button" id="btn-reset-today" class="btn-text-danger">重設今日紀錄</button>
-        </div>
-      </div>
-    </section>
-
-    <section id="tab-phrases" class="tab-panel" aria-label="生活句型">
-      <div class="card">
-        <h2>💬 英國生活高頻句型</h2>
-        <div id="phrase-filters" class="chip-group" role="group" aria-label="句型分類篩選">
-          <button type="button" class="chip active" data-cat="all" aria-pressed="true">全部</button>
-          <button type="button" class="chip" data-cat="supermarket" aria-pressed="false">超市</button>
-          <button type="button" class="chip" data-cat="school" aria-pressed="false">學校</button>
-          <button type="button" class="chip" data-cat="gp" aria-pressed="false">GP 診所</button>
-          <button type="button" class="chip" data-cat="home" aria-pressed="false">居家</button>
-          <button type="button" class="chip" data-cat="polite" aria-pressed="false">禮貌</button>
-        </div>
-      </div>
-      <div id="phrases-container" class="card-list"></div>
-    </section>
-
-    <section id="tab-phonics" class="tab-panel" aria-label="自然拼讀">
-      <div class="card">
-        <div class="card-head">
-          <h2>🔤 自然拼讀 Phonics</h2>
-          <div class="rate-toggle" role="group" aria-label="語速選擇">
-            <button type="button" class="btn-mini active" data-phonics-rate="0.75" aria-pressed="true">0.75x</button>
-            <button type="button" class="btn-mini" data-phonics-rate="1" aria-pressed="false">1.0x</button>
+        <div class="phonics-controls-row">
+          <div class="speed-toggle" role="group" aria-label="自然拼讀發音速度">
+            <button type="button" class="speed-btn active" data-phonics-rate="0.75" aria-pressed="true"><span aria-hidden="true">🐢</span> 慢速 0.75x</button>
+            <button type="button" class="speed-btn" data-phonics-rate="1" aria-pressed="false"><span aria-hidden="true">🔊</span> 正常 1.0x</button>
           </div>
+          <button type="button" id="btn-phonics-stop" class="btn-mini btn-stop-sm" title="立即停止語音"><span aria-hidden="true">⏹</span> 停聲</button>
         </div>
-        <div id="phonics-voice-status" class="voice-status">en-GB 語音（預設英式）</div>
-        <div id="phonics-filters" class="chip-group" role="group" aria-label="拼讀模式切換">
-          <button type="button" class="chip active" data-pcat="letters" aria-pressed="true">26 字母</button>
-          <button type="button" class="chip" data-pcat="cvc" aria-pressed="false">CVC 拼讀</button>
-          <button type="button" class="chip" data-pcat="digraphs" aria-pressed="false">雙字母組合</button>
-          <button type="button" class="chip" data-pcat="magice" aria-pressed="false">魔法 e</button>
-        </div>
+        <p class="phonics-offline-note"><span aria-hidden="true">ℹ️</span> 離線優先播已上載嘅 26 粒英式純音 MP3（a–z，支援 0.75x / 1.0x）；示範字與未有音檔項目自動退回 Web Speech en-GB。CVC 逐粒跟讀會依次讀出 3 粒純音再讀整字，切忌加「啊」尾音。</p>
       </div>
-      <div id="phonics-container" class="card-list"></div>
+
+      <div class="filter-scroll" id="phonics-filters" role="group" aria-label="自然拼讀模組切換">
+        <button type="button" class="chip active" data-pcat="letters" aria-pressed="true">1. 單字母 (26)</button>
+        <button type="button" class="chip" data-pcat="cvc" aria-pressed="false">2. CVC 拼讀 (20)</button>
+        <button type="button" class="chip" data-pcat="digraphs" aria-pressed="false">3. 字母組合 (20)</button>
+        <button type="button" class="chip" data-pcat="magice" aria-pressed="false">4. Magic E (17)</button>
+      </div>
+
+      <div id="phonics-container"></div>
     </section>
 
-    <section id="tab-ipa" class="tab-panel" aria-label="粵語糾音">
-      <div class="card">
-        <h2>🎯 粵語 15 易錯音標</h2>
-        <div id="ipa-filters" class="chip-group" role="group" aria-label="音標分組篩選">
-          <button type="button" class="chip active" data-group="all" aria-pressed="true">全部</button>
-          <button type="button" class="chip" data-group="fricatives" aria-pressed="false">咬舌/擦音</button>
-          <button type="button" class="chip" data-group="vowels" aria-pressed="false">長短母音</button>
-          <button type="button" class="chip" data-group="liquids" aria-pressed="false">捲舌/滑音</button>
-          <button type="button" class="chip" data-group="finals" aria-pressed="false">字尾音</button>
+    <section id="tab-ipa" class="tab-panel" aria-labelledby="heading-ipa">
+      <div class="card mirror-card">
+        <div class="mirror-header">
+          <div>
+            <h2 id="heading-ipa"><span aria-hidden="true">👄</span> 粵語母語者 15 音標糾音室</h2>
+            <p class="helper-text">開啟前置鏡頭對照舌尖與下巴開合幅度</p>
+          </div>
+          <button type="button" id="btn-toggle-camera" class="btn btn-primary">📷 開啟口型鏡</button>
+        </div>
+        <div id="camera-wrapper" class="camera-box hidden">
+          <video id="mirror-video" autoplay playsinline muted aria-label="前置鏡頭口型鏡預覽"></video>
+          <p class="camera-tip">提示：/θ/、/ð/ 門牙輕夾舌尖；/æ/ 下巴張開約兩指寬。</p>
         </div>
       </div>
-      <div id="ipa-container" class="card-list"></div>
+
+      <div class="filter-scroll" id="ipa-filters" role="group" aria-label="音標分類篩選">
+        <button type="button" class="chip active" data-group="all" aria-pressed="true">全部 (15)</button>
+        <button type="button" class="chip" data-group="fricatives" aria-pressed="false">咬舌與濁擦 (1-4)</button>
+        <button type="button" class="chip" data-group="vowels" aria-pressed="false">長短母音 (5-9)</button>
+        <button type="button" class="chip" data-group="liquids" aria-pressed="false">流音與弱讀 (10-12)</button>
+        <button type="button" class="chip" data-group="finals" aria-pressed="false">字尾防吞音 (13-15)</button>
+      </div>
+
+      <div id="ipa-container" class="stack-list"></div>
     </section>
 
-    <section id="tab-ai" class="tab-panel" aria-label="AI 教練">
-      <div class="card">
-        <h2>🆘 語音救場萬用句</h2>
-        <div id="sos-container" class="sos-list"></div>
+    <section id="tab-ai" class="tab-panel" aria-labelledby="heading-ai">
+      <div class="card sos-card">
+        <h2 id="heading-ai"><span aria-hidden="true">🆘</span> 語音對話「防卡關」4 句求救口令</h2>
+        <p class="helper-text">聽不懂時直接對著 Gemini Live 唸出來，按「🔊 試聽」可先聽英式示範：</p>
+        <div id="sos-container" class="stack-list compact"></div>
       </div>
 
-      <div class="card">
-        <h2>🤖 Gemini Live 練習指令</h2>
-        <div id="ai-stage-filters" class="chip-group hidden" role="group" aria-label="依階段篩選 AI 指令"></div>
+      <div class="section-title-row">
+        <h2><span aria-hidden="true">🤖</span> Gemini Live 專屬家教指令</h2>
       </div>
-      <div id="ai-prompts-container" class="card-list"></div>
+      <p class="helper-text">預設顯示你當前階段嘅推薦指令；亦可切換檢視 A1–B2 / GESE 7 全部指令。</p>
+      <div class="filter-scroll" id="ai-stage-filters" role="group" aria-label="AI 指令階段篩選">
+        <button type="button" class="chip active" data-ai-stage="current" aria-pressed="true">當前階段</button>
+        <button type="button" class="chip" data-ai-stage="a1" aria-pressed="false">A1</button>
+        <button type="button" class="chip" data-ai-stage="a2" aria-pressed="false">A2</button>
+        <button type="button" class="chip" data-ai-stage="b1" aria-pressed="false">B1</button>
+        <button type="button" class="chip" data-ai-stage="b2" aria-pressed="false">B2 / GESE 7</button>
+        <button type="button" class="chip" data-ai-stage="all" aria-pressed="false">全部</button>
+      </div>
+      <div id="prompts-container" class="stack-list"></div>
     </section>
 
-    <section id="tab-roadmap" class="tab-panel" aria-label="A1–B2 學習路線圖">
-      <div class="card">
-        <div class="card-head">
-          <h2>🗺️ A1–B2 學習路線圖</h2>
-          <button type="button" id="btn-roadmap-back" class="btn-mini">← 返回今日打卡</button>
-        </div>
+    <section id="tab-roadmap" class="tab-panel" aria-labelledby="heading-roadmap">
+      <div class="section-title-row">
+        <h2 id="heading-roadmap"><span aria-hidden="true">🗺️</span> A1–B2 / GESE 7 學習路線圖</h2>
+        <button type="button" class="btn-mini" id="btn-roadmap-back">← 返回今日打卡</button>
       </div>
-      <div id="roadmap-container" class="card-list"></div>
+      <div id="roadmap-hero"></div>
+      <div class="filter-scroll" id="roadmap-stage-chips" role="group" aria-label="路線圖階段切換"></div>
+      <div id="roadmap-detail"></div>
+      <div id="roadmap-exam-card"></div>
     </section>
   </main>
 
-  <nav class="bottom-nav" aria-label="主導航">
-    <button type="button" class="nav-item active" data-tab="tab-daily" aria-current="page">
-      <span class="nav-icon">📋</span>
-      <span>今日</span>
+  <div id="backup-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="backup-modal-title">
+    <div class="modal-card">
+      <div class="card-header">
+        <h2 id="backup-modal-title"><span aria-hidden="true">💾</span> 學習紀錄備份與還原</h2>
+        <button type="button" id="btn-close-backup" class="btn-mini btn-close-modal" title="關閉備份視窗" aria-label="關閉備份視窗">✕</button>
+      </div>
+      <p class="helper-text">可複製文字或直接下載 .json 備份檔存去 Google Drive；換機或清快取後可貼回或揀檔還原（完全相容舊版備份）。</p>
+      <div class="inline-btns">
+        <button type="button" id="btn-export-json" class="btn btn-primary">⬇ 複製 JSON</button>
+        <button type="button" id="btn-import-json" class="btn btn-success">⬆ 貼上還原</button>
+      </div>
+      <div class="inline-btns backup-file-btns">
+        <button type="button" id="btn-download-json" class="btn btn-outline">📥 下載 .json 備份檔</button>
+        <button type="button" id="btn-import-file" class="btn btn-outline">📂 匯入 .json 檔案</button>
+        <input type="file" id="backup-file-input" class="hidden" accept=".json,application/json" aria-label="選擇 JSON 備份檔匯入">
+      </div>
+      <textarea id="backup-textarea" class="backup-box" rows="6" aria-label="學習紀錄 JSON 內容" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="按「複製 JSON」會顯示紀錄，或在此貼上備份 JSON 後按「貼上還原」"></textarea>
+      <button type="button" id="btn-reset-today" class="btn btn-outline" title="清除今日任務勾選與加時紀錄（會先跳出確認視窗）">↺ 重設今日紀錄</button>
+      <p class="version-footer">目前版本：<span id="backup-version">v2026-12-21-o</span></p>
+    </div>
+  </div>
+
+  <nav class="bottom-nav" aria-label="主要導航">
+    <button type="button" class="nav-btn active" data-target="tab-daily" aria-controls="tab-daily" aria-current="page">
+      <span class="nav-icon" aria-hidden="true">✅</span>
+      <span>今日打卡</span>
     </button>
-    <button type="button" class="nav-item" data-tab="tab-phrases" aria-current="false">
-      <span class="nav-icon">💬</span>
-      <span>句型</span>
+    <button type="button" class="nav-btn" data-target="tab-phrases" aria-controls="tab-phrases">
+      <span class="nav-icon" aria-hidden="true">🗣️</span>
+      <span>生活句型</span>
     </button>
-    <button type="button" class="nav-item" data-tab="tab-phonics" aria-current="false">
-      <span class="nav-icon">🔤</span>
-      <span>拼讀</span>
+    <button type="button" class="nav-btn" data-target="tab-phonics" aria-controls="tab-phonics">
+      <span class="nav-icon" aria-hidden="true">🔤</span>
+      <span>自然拼讀</span>
     </button>
-    <button type="button" class="nav-item" data-tab="tab-ipa" aria-current="false">
-      <span class="nav-icon">🎯</span>
-      <span>糾音</span>
+    <button type="button" class="nav-btn" data-target="tab-ipa" aria-controls="tab-ipa">
+      <span class="nav-icon" aria-hidden="true">🎯</span>
+      <span>粵語糾音</span>
     </button>
-    <button type="button" class="nav-item" data-tab="tab-ai" aria-current="false">
-      <span class="nav-icon">🤖</span>
-      <span>AI</span>
+    <button type="button" class="nav-btn" data-target="tab-ai" aria-controls="tab-ai">
+      <span class="nav-icon" aria-hidden="true">🤖</span>
+      <span>AI 教練</span>
     </button>
   </nav>
 
-  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="./roadmap-data.js?v=2026-12-21-n"></script>
-  <script src="./app.js?v=2026-12-21-n"></script>
+  <script src="./roadmap-data.js?v=2026-12-21-o"></script>
+  <script src="./app.js?v=2026-12-21-o"></script>
 </body>
 </html>

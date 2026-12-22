@@ -1,10 +1,11 @@
-/* style.css (v2026-12-21-n) — 基於 v2026-12-21-m
+/* style.css (v2026-12-21-o) — 基於 v2026-12-21-n
  * 更新重點：
  * 1. 深色模式修復（#18）：移除 #phonics-voice-bar / #phonics-voice-select 寫死淺色 inline style，全部改用 CSS 變數
  * 2. 細字與觸控區微調（#16 / #18）：最小字級拉升至 >= 0.75rem（12px），常用按鈕／chip／sub-pill／speed-btn／master-btn／關閉掣／聲線下拉全部 >= 44px
  * 3. 「上次停喺邊」續讀條（#4 / #6）：新增 .resume-banner 與跳轉高亮 .resume-highlight，支援深色模式與減少動態效果偏好
  * 4. 細節打磨：.letter-hero-badge 改 min-width 避免 w W / m M 迫邊；窄螢幕 Magic E 直向排版；清除 inline styles
  * 5. v2026-12-21-n（學習路線圖與進階 AI 指令樣式）：尾端追加 .level-tag-btn、.gate-item、.prompt-meta-row、.submilestone-list 及 #roadmap-detail / #roadmap-exam-card 長字與連結防溢位（overflow-wrap: anywhere），全面沿用深淺色 CSS 變數與 >= 44px 觸控區
+ * 6. v2026-12-21-o（選擇器全面對齊）：保留原有 v2026-12-21-n 規則並補齊實際被 index.html 與 app.js（v2026-12-21-n）使用嘅全部樣式（.hidden、.sr-only、.brand-wrap、.level-badge、.btn-icon、.progress-summary/.progress-track/.progress-fill、.resume-card、.card-head、.warmup-tip/.warmup-words、.checklist-container、.chip-group、.card-list、.phrase-card/.slot-chip/.btn-star、.phonics-grid/.phonics-card/.cvc-tiles、.ipa-card/.ipa-words、.sos-list/.prompt-card/.prompt-text、.roadmap-summary/.roadmap-stage-card/.roadmap-gate-item、.nav-item 等），同時補齊頂部離線條 safe-area 適配
  */
 
 :root {
@@ -762,6 +763,7 @@ h2 {
 
 .phrase-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -2072,6 +2074,761 @@ h2 {
 
   .level-tag-btn:active,
   .gate-item:active {
+    transform: none;
+  }
+}
+
+/* ==========================================
+ * v2026-12-21-o：對齊 index.html 與 app.js（v2026-12-21-n）實際選擇器
+ * ========================================== */
+
+/* 共用工具類別 */
+.hidden {
+  display: none !important;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 獨立放在 body 頂部的離線提示條：適配瀏海／動態島 safe-area */
+body > .offline-banner {
+  border-radius: 0;
+  border-top: none;
+  border-left: none;
+  border-right: none;
+  margin-bottom: 0;
+  padding: calc(10px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+}
+
+body > .offline-banner:not(.hidden) + .app-header {
+  padding-top: 14px;
+}
+
+/* Header：品牌列、等級按鈕、匯入匯出圖示按鈕 */
+.brand-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.level-badge {
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.25;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: var(--header-pill-bg);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 7px 13px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  touch-action: manipulation;
+  max-width: 100%;
+  overflow-wrap: break-word;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.level-badge:hover {
+  background: rgba(15, 23, 42, 0.42);
+  border-color: rgba(255, 255, 255, 0.56);
+}
+
+.level-badge:active {
+  transform: scale(0.98);
+}
+
+.btn-icon {
+  position: relative;
+  border: none;
+  background: var(--header-icon-bg);
+  color: #ffffff;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  font-size: 1.15rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.btn-icon:hover {
+  background: rgba(15, 23, 42, 0.36);
+}
+
+.btn-icon:active {
+  transform: scale(0.96);
+}
+
+label.btn-icon:focus-within {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Header 進度總覽與雙進度條 */
+.progress-summary {
+  background: var(--header-card-bg);
+  border-radius: 14px;
+  padding: 12px;
+}
+
+.total-row {
+  margin-top: 10px;
+}
+
+.progress-track {
+  width: 100%;
+  height: 10px;
+  background: rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.progress-track.track-sm {
+  height: 7px;
+}
+
+.progress-fill {
+  height: 100%;
+  background: #34d399;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+.progress-fill.fill-accent {
+  background: #fbbf24;
+}
+
+/* 獨立使用嘅 .btn-primary 與 .btn-sm */
+.btn-primary {
+  border: none;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  touch-action: manipulation;
+  transition: background-color 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+}
+
+.btn-primary:active {
+  transform: scale(0.98);
+}
+
+.btn-sm {
+  padding: 8px 14px;
+  font-size: 0.86rem;
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.btn-text-danger {
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--mistake-bg);
+  color: var(--mistake-text);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 10px 14px;
+  min-height: 44px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+  transition: opacity 0.15s ease, transform 0.1s ease;
+}
+
+.btn-text-danger:active {
+  transform: scale(0.98);
+}
+
+/* 續讀條（#resume-card） */
+.resume-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: var(--soft-blue);
+  border: 1px solid var(--soft-blue-border);
+  border-left: 4px solid var(--primary-light);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+
+/* 卡片標頭、熱身區、今日清單 */
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.card-head > h2 {
+  min-width: 0;
+}
+
+.warmup-card .timer-display {
+  font-size: 1.75rem;
+  letter-spacing: 1.5px;
+  margin: 0;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.warmup-tip {
+  background: var(--soft-blue);
+  border-left: 3px solid var(--primary-light);
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 0.875rem;
+  color: var(--soft-blue-text);
+  margin-bottom: 12px;
+  line-height: 1.55;
+  overflow-wrap: break-word;
+}
+
+.warmup-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.warmup-controls {
+  display: grid;
+  grid-template-columns: 1fr 0.9fr 1.3fr;
+  gap: 8px;
+}
+
+@media (max-width: 400px) {
+  .warmup-controls {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .warmup-controls > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.quick-time-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.checklist-container {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.card-footer-actions {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* 通用篩選群組與卡片列表 */
+.chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* 通用卡片容器（句型、糾音、拼讀、AI 指令、路線圖） */
+.phrase-card,
+.ipa-card,
+.phonics-card,
+.prompt-card,
+.roadmap-summary,
+.roadmap-stage-card,
+.roadmap-empty {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: var(--shadow-card);
+  overflow-wrap: break-word;
+}
+
+.phrase-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  background: var(--badge-blue-bg);
+  color: var(--badge-blue-text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* 句型熟練星號與替換詞 chips */
+.btn-star {
+  background: var(--surface-chip);
+  color: var(--muted);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 6px 12px;
+  min-height: 44px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.btn-star:active {
+  transform: scale(0.98);
+}
+
+.btn-star.star-0 {
+  background: var(--surface-chip);
+  border-color: var(--border-strong);
+  color: var(--muted);
+}
+
+.btn-star.star-1 {
+  background: var(--star-bg);
+  border-color: var(--star-border);
+  color: var(--star-text);
+}
+
+.btn-star.star-2 {
+  background: var(--checked-bg);
+  border-color: var(--checked-border);
+  color: var(--success);
+}
+
+@media (prefers-color-scheme: dark) {
+  .btn-star.star-2 {
+    color: #6ee7b7;
+  }
+}
+
+.phrase-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.slot-chip {
+  background: var(--surface-chip);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  padding: 8px 13px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  font-size: 0.85rem;
+  line-height: 1.3;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.slot-chip:active {
+  transform: scale(0.98);
+}
+
+.slot-chip.active {
+  background: var(--soft-blue);
+  border-color: var(--primary-light);
+  color: var(--soft-blue-text);
+  font-weight: 700;
+}
+
+/* 自然拼讀 Phonics（v2026-12-21-n 簡潔版） */
+.rate-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.btn-mini.active {
+  background: var(--primary-solid);
+  color: var(--primary-solid-text);
+  border: 1px solid var(--primary-solid);
+}
+
+.voice-status {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 11px;
+  margin-bottom: 10px;
+  font-size: 0.82rem;
+  color: var(--muted);
+  line-height: 1.45;
+  overflow-wrap: break-word;
+}
+
+.phonics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  gap: 8px;
+}
+
+.letter-tile.active {
+  background: var(--primary-solid);
+  border-color: var(--primary-solid);
+  color: var(--primary-solid-text);
+}
+
+.letter-detail-card {
+  border: 1.5px solid var(--soft-blue-border);
+  border-radius: 16px;
+  padding: 16px;
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  overflow-wrap: break-word;
+}
+
+.letter-detail-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.big-letter {
+  min-width: 56px;
+  height: 56px;
+  padding: 0 10px;
+  border-radius: 14px;
+  background: var(--soft-blue);
+  border: 1.5px solid var(--soft-blue-border);
+  color: var(--primary-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.8rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.phonics-tip {
+  font-size: 0.88rem;
+  color: var(--text);
+  background: var(--surface-subtle);
+  border-radius: 10px;
+  padding: 9px 12px;
+  line-height: 1.5;
+  margin-bottom: 10px;
+}
+
+.cvc-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+
+.cvc-tiles .cvc-tile {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--soft-blue-text);
+  cursor: default;
+}
+
+.cvc-tiles .cvc-tile.blending-active {
+  color: var(--primary-solid-text);
+}
+
+/* 粵語 15 易錯音標 */
+.ipa-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.word-btn strong {
+  display: block;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--soft-blue-text);
+}
+
+.word-btn .phon,
+.word-btn .zh {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+/* AI 教練與萬用句 */
+.sos-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.prompt-title {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--primary);
+  line-height: 1.4;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.prompt-desc {
+  font-size: 0.84rem;
+  color: var(--muted);
+  line-height: 1.5;
+  margin-bottom: 8px;
+}
+
+.prompt-text {
+  background: var(--prompt-bg);
+  color: var(--prompt-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  line-height: 1.55;
+  padding: 12px;
+  border-radius: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 240px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 8px 0 12px;
+}
+
+.btn-copy-prompt {
+  width: 100%;
+}
+
+/* A1–B2 學習路線圖分頁（v2026-12-21-n renderRoadmap） */
+.roadmap-summary {
+  background: var(--soft-blue);
+  border-color: var(--soft-blue-border);
+  border-left: 4px solid var(--primary-light);
+}
+
+.roadmap-summary-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--soft-blue-text);
+  line-height: 1.4;
+}
+
+.roadmap-summary-sub {
+  font-size: 0.86rem;
+  color: var(--text);
+  margin-top: 4px;
+  line-height: 1.5;
+}
+
+.roadmap-stage-card.reached {
+  border-left: 4px solid var(--success);
+}
+
+.roadmap-stage-card.current {
+  border-color: var(--primary-light);
+  border-left: 4px solid var(--primary-solid);
+}
+
+.roadmap-stage-goal {
+  font-size: 0.88rem;
+  color: var(--muted);
+  line-height: 1.5;
+  margin-bottom: 10px;
+}
+
+.roadmap-gates {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.roadmap-gate-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-size: 0.88rem;
+  line-height: 1.45;
+  cursor: pointer;
+  touch-action: manipulation;
+  overflow-wrap: anywhere;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.roadmap-gate-item.checked {
+  background: var(--checked-bg);
+  border-color: var(--checked-border);
+  color: var(--checked-desc);
+}
+
+.roadmap-gate-item input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  flex-shrink: 0;
+  accent-color: var(--success);
+  cursor: pointer;
+}
+
+.roadmap-footer-actions {
+  margin-top: 4px;
+}
+
+#btn-roadmap-ai {
+  width: 100%;
+}
+
+.roadmap-empty {
+  font-size: 0.88rem;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.roadmap-empty code {
+  background: var(--surface-chip);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+}
+
+/* 底部導航列（對齊 .nav-item） */
+.nav-item {
+  border: none;
+  background: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  position: relative;
+  min-height: 100%;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.nav-item.active {
+  color: var(--primary);
+  font-weight: 700;
+  background: var(--nav-active-bg);
+}
+
+.nav-item.active::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 20%;
+  right: 20%;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--primary);
+}
+
+@media (max-width: 390px) {
+  .nav-item {
+    font-size: 0.75rem;
+    letter-spacing: -0.01em;
+    padding: 0 2px;
+    gap: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .level-badge,
+  .btn-icon,
+  .progress-fill,
+  .btn-primary,
+  .btn-text-danger,
+  .btn-star,
+  .slot-chip,
+  .roadmap-gate-item,
+  .nav-item {
+    transition: none;
+  }
+
+  .level-badge:active,
+  .btn-icon:active,
+  .btn-primary:active,
+  .btn-text-danger:active,
+  .btn-star:active,
+  .slot-chip:active {
     transform: none;
   }
 }
