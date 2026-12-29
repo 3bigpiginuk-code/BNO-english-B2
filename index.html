@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- 版本：v2026-12-29-b（底稿：v2026-12-29-a）— Batch 2（F07–F13）+ 鎖定版號顯示修正 -->
+<!-- 版本：v2026-12-29-c（底稿：v2026-12-29-b）— Batch 3（F14）：加入 batch3.js（PWA shortcuts 路由 + .ics 每日提醒匯出）與全專案同步升版 -->
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8">
@@ -13,10 +13,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>BNO 4年英語 B2 通關</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='110' fill='%231e3a8a'/%3E%3Ctext x='50%25' y='46%25' font-size='180' text-anchor='middle' dominant-baseline='middle' fill='%23ffffff' font-family='sans-serif' font-weight='bold'%3EB2%3C/text%3E%3Ctext x='50%25' y='74%25' font-size='64' text-anchor='middle' dominant-baseline='middle' fill='%23fbbf24' font-family='sans-serif' font-weight='bold'%3EUK GESE 7%3C/text%3E%3C/svg%3E">
-  <link rel="manifest" href="./manifest.json?v=2026-12-29-b">
-  <link rel="stylesheet" href="./style.css?v=2026-12-29-b">
+  <link rel="manifest" href="./manifest.json?v=2026-12-29-c">
+  <link rel="stylesheet" href="./style.css?v=2026-12-29-c">
   <style>
-    /* Batch 1 (F03–F06) + Batch 2 (F07–F13) 增量樣式：兼容深淺色變數與 44px 觸控高度 */
+    /* Batch 1 (F03–F06) + Batch 2 (F07–F13) + Batch 3 (F14) 增量樣式：兼容深淺色變數與 44px 觸控高度 */
     :root[data-theme="light"] { color-scheme: light; --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; --muted: #475569; --border: #e2e8f0; }
     :root[data-theme="dark"] { color-scheme: dark; --bg: #0b1120; --card: #162033; --text: #e2e8f0; --muted: #cbd5e1; --border: #2c3a52; --surface-subtle: #1e293b; --nav-bg: #0f172a; }
     :root[data-font-size="large"] { font-size: 18px; }
@@ -92,7 +92,7 @@
     <div class="header-top">
       <div>
         <h1><span aria-hidden="true">🇬🇧</span> BNO 4年英語 B2 通關</h1>
-        <p class="subtitle">CEFR A1 → Trinity GESE Grade 7 <span id="app-version" class="version-tag">v2026-12-29-b</span></p>
+        <p class="subtitle">CEFR A1 → Trinity GESE Grade 7 <span id="app-version" class="version-tag">v2026-12-29-c</span></p>
       </div>
       <div class="header-actions">
         <div id="streak-badge" class="streak-badge" title="每日完成至少 15 分鐘即可延續火焰">
@@ -127,7 +127,7 @@
 
   <main class="app-main">
     <div id="offline-banner" class="offline-banner hidden" role="status" aria-live="polite">
-      <span class="offline-icon" aria-hidden="true">📴</span>
+      <span class="offline-icon" aria-hidden="true">📡</span>
       <span>目前離線中：打卡紀錄仍會妥善存喺本機，已快取嘅 26 粒純音 MP3 可照常播放。</span>
     </div>
     <noscript>
@@ -367,7 +367,7 @@
       <div class="health-check-box" id="health-check-box">
         <h3><span aria-hidden="true">🩺</span> 離線與快取健檢</h3>
         <div class="health-grid">
-          <div class="health-item"><span class="health-label">當前版本</span><span id="hc-version" class="health-val">v2026-12-29-b</span></div>
+          <div class="health-item"><span class="health-label">當前版本</span><span id="hc-version" class="health-val">v2026-12-29-c</span></div>
           <div class="health-item"><span class="health-label">SW 狀態</span><span id="hc-sw-status" class="health-val">檢查中…</span></div>
           <div class="health-item"><span class="health-label">已快取 MP3</span><span id="hc-mp3-count" class="health-val">計算中…</span></div>
           <div class="health-item"><span class="health-label">本機儲存</span><span id="hc-storage-kb" class="health-val">計算中…</span></div>
@@ -375,7 +375,8 @@
         <button type="button" id="btn-force-update" class="btn btn-outline" style="width:100%;">↻ 強制檢查更新</button>
       </div>
 
-      <p class="version-footer">目前版本：<span id="backup-version">v2026-12-29-b</span></p>
+      <!-- F14：每日學習提醒 (.ics) 由 batch3.js 自動掛載於此處 -->
+      <p class="version-footer">目前版本：<span id="backup-version">v2026-12-29-c</span></p>
     </div>
   </div>
 
@@ -404,8 +405,9 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="./roadmap-data.js?v=2026-12-29-b"></script>
-  <script src="./app.js?v=2026-12-29-b"></script>
-  <script src="./batch2.js?v=2026-12-29-b"></script>
+  <script src="./roadmap-data.js?v=2026-12-29-c"></script>
+  <script src="./app.js?v=2026-12-29-c"></script>
+  <script src="./batch2.js?v=2026-12-29-c"></script>
+  <script src="./batch3.js?v=2026-12-29-c"></script>
 </body>
 </html>

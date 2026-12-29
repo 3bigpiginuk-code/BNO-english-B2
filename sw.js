@@ -1,17 +1,18 @@
-// 版本：v2026-12-29-b（底稿：v2026-12-29-a）— Batch 2（F07–F13）：快取納入 batch2.js 並同步升版至 v2026-12-29-b
+// 版本：v2026-12-29-c（底稿：v2026-12-29-b）— Batch 3（F14）：納入 batch3.js、修正 PWA shortcut 帶 ?tab= 離線導航回退 ./index.html，保留跨網域請求直接放行
 const CACHE_PREFIX = "bno-b2-cache-";
-const CACHE_NAME = "bno-b2-cache-v2026-12-29-b";
+const CACHE_NAME = "bno-b2-cache-v2026-12-29-c";
 const NETWORK_TIMEOUT_MS = 2500;
 const PHONICS_MANIFEST_URL = "./audio/phonics/manifest.json";
 
 const CORE_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=2026-12-29-b",
-  "./roadmap-data.js?v=2026-12-29-b",
-  "./app.js?v=2026-12-29-b",
-  "./batch2.js?v=2026-12-29-b",
-  "./manifest.json?v=2026-12-29-b"
+  "./style.css?v=2026-12-29-c",
+  "./roadmap-data.js?v=2026-12-29-c",
+  "./app.js?v=2026-12-29-c",
+  "./batch2.js?v=2026-12-29-c",
+  "./batch3.js?v=2026-12-29-c",
+  "./manifest.json?v=2026-12-29-c"
 ];
 
 function isExpectedContentType(pathOrKey, res) {
@@ -63,122 +64,188 @@ async function precacheOne(cache, url) {
     throw new Error(`預快取失敗：${url}（HTTP ${res ? res.status : "無回應"}）`);
   }
   await putCleanResponse(cache, url, res.clone());
-  return res;
 }
 
 async function precacheOptionalPhonics(cache) {
   try {
-    const res = await fetch(`${PHONICS_MANIFEST_URL}?v=2026-12-29-b`, { cache: "no-cache" });
-    if (!isUsableResponse(PHONICS_MANIFEST_URL, res)) return;
-    const data = await res.clone().json();
-    await putCleanResponse(cache, PHONICS_MANIFEST_URL, res.clone());
+    const mUrl = `${PHONICS_MANIFEST_URL}?v=2026-12-29-c`;
+    const mRes = await fetch(mUrl, { cache: "no-cache" });
+    if (!isUsableResponse(PHONICS_MANIFEST_URL, mRes)) return;
+    await putCleanResponse(cache, PHONICS_MANIFEST_URL, mRes.clone());
+
+    const data = await mRes.json();
     if (!data || typeof data !== "object") return;
 
     const baseUrl = (typeof data.baseUrl === "string" && data.baseUrl.trim())
       ? data.baseUrl.trim().replace(/\/+$/, "")
       : "./audio/phonics";
-    const letterPrefix = (typeof data.letterPrefix === "string") ? data.letterPrefix.trim() : "";
-    const wordPrefix = (typeof data.wordPrefix === "string") ? data.wordPrefix.trim() : "word-";
+    const letterPrefix = typeof data.letterPrefix === "string" ? data.letterPrefix.trim() : "";
+    const wordPrefix = typeof data.wordPrefix === "string" ? data.wordPrefix.trim() : "word-";
 
-    const targets = [];
+    const urls = [];
     if (Array.isArray(data.letters)) {
-      data.letters.forEach(item => {
-        if (typeof item === "string" && item.trim()) {
-          targets.push(`${baseUrl}/${letterPrefix}${item.trim().toLowerCase()}.mp3`);
+      data.letters.forEach((ch) => {
+        if (typeof ch === "string" && ch.trim()) {
+          urls.push(`${baseUrl}/${letterPrefix}${ch.trim().toLowerCase()}.mp3`);
         }
       });
     }
     if (Array.isArray(data.words)) {
-      data.words.forEach(item => {
-        if (typeof item === "string" && item.trim()) {
-          targets.push(`${baseUrl}/${wordPrefix}${item.trim().toLowerCase()}.mp3`);
+      data.words.forEach((w) => {
+        if (typeof w === "string" && /^[a-z]+$/i.test(w.trim())) {
+          urls.push(`${baseUrl}/${wordPrefix}${w.trim().toLowerCase()}.mp3`);
         }
       });
     }
 
-    const BATCH_SIZE = 6;
-    for (let i = 0; i < targets.length; i += BATCH_SIZE) {
-      const slice = targets.slice(i, i + BATCH_SIZE);
-      await Promise.allSettled(slice.map(url => precacheOne(cache, url)));
-    }
-  } catch {
-    // 無 manifest 或離線時靜默略過
+    await Promise.allSettled(
+      urls.map(async (audioUrl) => {
+        try {
+          const res = await fetch(audioUrl, { cache: "no-cache" });
+          if (isUsableResponse(audioUrl, res)) {
+            await putCleanResponse(cache, audioUrl, res.clone());
+          }
+        } catch (err) {
+          // 單一音檔暫缺不阻斷 SW 安裝
+        }
+      })
+    );
+  } catch (err) {
+    // manifest 缺失或離線時靜默退回 TTS 模式
   }
 }
 
-self.addEventListener("install", event => {
+function fetchWithTimeout(request, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("network timeout")), timeoutMs);
+    fetch(request).then(
+      (res) => {
+        clearTimeout(timer);
+        resolve(res);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+self.addEventListener("install", (event) => {
   event.waitUntil(
-    (async () => {
-      const cache = await caches.open(CACHE_NAME);
-      try {
-        await Promise.all(CORE_ASSETS.map(url => precacheOne(cache, url)));
-      } catch (err) {
-        await caches.delete(CACHE_NAME);
-        throw err;
+    caches.open(CACHE_NAME).then(async (cache) => {
+      for (const assetUrl of CORE_ASSETS) {
+        await precacheOne(cache, assetUrl);
       }
       await precacheOptionalPhonics(cache);
-      await self.skipWaiting();
-    })()
+    })
   );
 });
 
-self.addEventListener("activate", event => {
+self.addEventListener("activate", (event) => {
   event.waitUntil(
-    (async () => {
-      const keys = await caches.keys();
-      await Promise.all(
+    caches.keys().then((keys) =>
+      Promise.all(
         keys
-          .filter(k => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME)
-          .map(k => caches.delete(k))
-      );
-      await self.clients.claim();
-    })()
+          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+          .map((oldKey) => caches.delete(oldKey))
+      )
+    ).then(() => self.clients.claim())
   );
 });
 
-self.addEventListener("message", event => {
+self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") {
     self.skipWaiting();
   }
 });
 
-async function matchCached(req, isNavigate) {
-  const cache = await caches.open(CACHE_NAME);
-  const exact = await cache.match(req);
-  if (exact) return exact;
-  const ignoreSearch = await cache.match(req, { ignoreSearch: true });
-  if (ignoreSearch) return ignoreSearch;
-  if (isNavigate) {
-    return (await cache.match("./index.html")) || (await cache.match("./")) || null;
-  }
-  return null;
-}
-
-self.addEventListener("fetch", event => {
+self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
+
   const url = new URL(req.url);
-  // 嚴格保留跨網域放行規則（未來 F15 Firebase Auth / Firestore / CDN 請求不會被快取攔截）
+  // 嚴格放行跨網域請求（如日後 Firebase / gstatic / googleapis），絕不攔截快取
   if (url.origin !== self.location.origin) return;
 
-  const isNavigate = req.mode === "navigate" || req.destination === "document";
-  event.respondWith(
-    (async () => {
-      const cache = await caches.open(CACHE_NAME);
-      const timer = new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), NETWORK_TIMEOUT_MS));
-      try {
-        const fresh = await Promise.race([
-          fetch(isNavigate ? req.url : req, { cache: "no-cache" }),
-          timer
-        ]);
-        if (isUsableResponse(req.url, fresh)) {
-          await putCleanResponse(cache, isNavigate ? "./index.html" : req, fresh.clone());
+  const cleanPath = url.pathname.toLowerCase();
+
+  // 導航請求（含 PWA shortcut ./index.html?tab=tab-phonics）：網路優先，離線回退 ./index.html
+  if (req.mode === "navigate") {
+    event.respondWith(
+      fetchWithTimeout(req, NETWORK_TIMEOUT_MS)
+        .then(async (netRes) => {
+          if (isUsableResponse("./index.html", netRes)) {
+            const cache = await caches.open(CACHE_NAME);
+            await putCleanResponse(cache, "./index.html", netRes.clone());
+          }
+          return netRes;
+        })
+        .catch(async () => {
+          const cache = await caches.open(CACHE_NAME);
+          const hit = (await cache.match("./index.html")) ||
+                      (await cache.match("./")) ||
+                      (await cache.match(req, { ignoreSearch: true })) ||
+                      (await caches.match("./index.html"));
+          return hit || new Response("離線中，請連線後再開啟。", { status: 503, headers: { "Content-Type": "text/plain;charset=utf-8" } });
+        })
+    );
+    return;
+  }
+
+  // MP3 音檔：快取優先，未命中再抓網並存入快取
+  if (cleanPath.endsWith(".mp3")) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(req, { ignoreSearch: true });
+        if (cached) return cached;
+        try {
+          const netRes = await fetch(req);
+          if (isUsableResponse(cleanPath, netRes)) {
+            await putCleanResponse(cache, url.pathname, netRes.clone());
+          }
+          return netRes;
+        } catch (err) {
+          return cached || Response.error();
         }
-        return fresh;
-      } catch {
-        const cached = await matchCached(req, isNavigate);
-        return cached || Response.error();
+      })
+    );
+    return;
+  }
+
+  // manifest.json（主 PWA manifest 與 phonics manifest）：網路優先，離線讀快取
+  if (cleanPath.endsWith("manifest.json")) {
+    event.respondWith(
+      fetchWithTimeout(req, NETWORK_TIMEOUT_MS)
+        .then(async (netRes) => {
+          if (isUsableResponse(cleanPath, netRes)) {
+            const cache = await caches.open(CACHE_NAME);
+            await putCleanResponse(cache, req, netRes.clone());
+          }
+          return netRes;
+        })
+        .catch(async () => {
+          const cache = await caches.open(CACHE_NAME);
+          return (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true })) || Response.error();
+        })
+    );
+    return;
+  }
+
+  // 其餘同源靜態檔（CSS / JS）：快取優先（帶 ?v= 版號精準對應）
+  event.respondWith(
+    caches.open(CACHE_NAME).then(async (cache) => {
+      const cached = await cache.match(req);
+      if (cached) return cached;
+      try {
+        const netRes = await fetch(req);
+        if (isUsableResponse(cleanPath, netRes)) {
+          await putCleanResponse(cache, req, netRes.clone());
+        }
+        return netRes;
+      } catch (err) {
+        return (await cache.match(req, { ignoreSearch: true })) || Response.error();
       }
-    })()
+    })
   );
 });
