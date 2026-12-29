@@ -1,18 +1,19 @@
-// 版本：v2026-12-29-c（底稿：v2026-12-29-b）— Batch 3（F14）：納入 batch3.js、修正 PWA shortcut 帶 ?tab= 離線導航回退 ./index.html，保留跨網域請求直接放行
+// 版本：v2026-12-29-d（底稿：v2026-12-29-c）— Batch 4（F15）：納入 sync.js?v=2026-12-29-d，保留跨網域放行規則（絕不攔截 gstatic / googleapis / Firestore / Auth）及 PWA shortcut 離線回退
 const CACHE_PREFIX = "bno-b2-cache-";
-const CACHE_NAME = "bno-b2-cache-v2026-12-29-c";
+const CACHE_NAME = "bno-b2-cache-v2026-12-29-d";
 const NETWORK_TIMEOUT_MS = 2500;
 const PHONICS_MANIFEST_URL = "./audio/phonics/manifest.json";
 
 const CORE_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=2026-12-29-c",
-  "./roadmap-data.js?v=2026-12-29-c",
-  "./app.js?v=2026-12-29-c",
-  "./batch2.js?v=2026-12-29-c",
-  "./batch3.js?v=2026-12-29-c",
-  "./manifest.json?v=2026-12-29-c"
+  "./style.css?v=2026-12-29-d",
+  "./roadmap-data.js?v=2026-12-29-d",
+  "./app.js?v=2026-12-29-d",
+  "./batch2.js?v=2026-12-29-d",
+  "./batch3.js?v=2026-12-29-d",
+  "./sync.js?v=2026-12-29-d",
+  "./manifest.json?v=2026-12-29-d"
 ];
 
 function isExpectedContentType(pathOrKey, res) {
@@ -68,7 +69,7 @@ async function precacheOne(cache, url) {
 
 async function precacheOptionalPhonics(cache) {
   try {
-    const mUrl = `${PHONICS_MANIFEST_URL}?v=2026-12-29-c`;
+    const mUrl = `${PHONICS_MANIFEST_URL}?v=2026-12-29-d`;
     const mRes = await fetch(mUrl, { cache: "no-cache" });
     if (!isUsableResponse(PHONICS_MANIFEST_URL, mRes)) return;
     await putCleanResponse(cache, PHONICS_MANIFEST_URL, mRes.clone());
@@ -165,7 +166,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
 
   const url = new URL(req.url);
-  // 嚴格放行跨網域請求（如日後 Firebase / gstatic / googleapis），絕不攔截快取
+  // 嚴格放行跨網域請求（Firebase / gstatic / googleapis / Auth / Firestore），絕不攔截快取
   if (url.origin !== self.location.origin) return;
 
   const cleanPath = url.pathname.toLowerCase();
@@ -184,9 +185,9 @@ self.addEventListener("fetch", (event) => {
         .catch(async () => {
           const cache = await caches.open(CACHE_NAME);
           const hit = (await cache.match("./index.html")) ||
-                      (await cache.match("./")) ||
-                      (await cache.match(req, { ignoreSearch: true })) ||
-                      (await caches.match("./index.html"));
+            (await cache.match("./")) ||
+            (await cache.match(req, { ignoreSearch: true })) ||
+            (await caches.match("./index.html"));
           return hit || new Response("離線中，請連線後再開啟。", { status: 503, headers: { "Content-Type": "text/plain;charset=utf-8" } });
         })
     );
