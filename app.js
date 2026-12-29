@@ -1,19 +1,15 @@
-// 版本：v2026-12-21-o（底稿：v2026-12-21-m 完整版）
+// 版本：v2026-12-29-d（底稿：v2026-12-21-o）— Batch 4（F15）：接駁 sync.js（window.BNOAppBridge / saveState({ skipSync, replaceAll }) / lastSavedStateSnapshot），完整保留 batch2.js 6 個選填欄位並避免寫覆蓋，修正 DST 跨日 getYesterdayStr()，公開 window.BNO_APP_VERSION 單一版號來源，補齊 SW 註冊閉合尾段
 // 更新摘要：
-// 1. 完整保留 v2026-12-21-m 所有功能：26 粒單字母、20 字 CVC 逐粒跟讀、20 組雙字母組合、17 組 Magic E（共 83 項）、
-//    口型鏡（#mirror-video）、A/B 對比、雙引擎 MP3/TTS、#backup-modal（複製/貼上/下載/匯入 .json）、
-//    離線提示條、漏日友善徽章、「上次停喺邊」續讀記憶、全流程 saveState() 失敗回滾及深淺色 CSS 變數適配。
-// 2. 補齊 v2026-12-21-m 尾段被截斷之 Service Worker 註冊程式碼（SKIP_WAITING + .catch 記錄）。
-// 3. 完整接入獨立學習路線圖模組（roadmap-data.js，附 HAS_ROADMAP 防缺檔保護）：
-//    - state 新增 gateChecks 並維持 100% 舊版 JSON 備份向下相容。
-//    - updateStreakAndHeader() 改讀 ROADMAP_HELPERS 階段進度與目標總時數（1,460 小時），頂部等級徽章改為可點擊入口直達路線圖。
-//    - renderChecklist() 套用階段 taskOverrides（嚴格鎖死 id 與 mins，不影響歷史紀錄與 15 分保底邏輯）並顯示當階段 minPlan 保底提示。
-//    - renderAI() 新增 #ai-stage-filters（當前階段 / A1 / A2 / B1 / B2 / 全部），改用 promptMap + data-copy-prompt-id 防索引錯位並對齊 escapeHtmlAttr()。
-//    - 新增 4C 區 renderRoadmap()：顯示階段總覽、核心焦點、素材連結、互動自檢 checkGate（含 saveState 回滾）、子里程碑、GESE 7 考試說明及一鍵跳轉 AI 指令。
-//    - importBackupJsonText() 還原成功後同步重繪 renderRoadmap() 與 renderAI()。
+// 1. 完整保留既有核心功能：t1–t6 打卡（t1=鏡前口型＋發音跟讀）、5 分鐘熱身、15 句生活句型、83 項英式自然拼讀、15 個粵語糾音與口型鏡、A/B 對比、雙引擎 MP3/TTS、#backup-modal、離線提示條、漏日友善徽章、「上次停喺邊」續讀記憶與 A1–B2 學習路線圖。
+// 2. F15 同步接駁：新增 OPTIONAL_EXTRA_KEYS（lastBackupAt, customPhrases, reviewNotes, listeningLogs, geseTopicNotes, blindQuizStats）驗證保留與磁碟合併保護，防止 app.js saveState() 沖走 batch2.js 直接寫入之資料。
+// 3. 新增 window.BNOAppBridge 與 isApplyingRemote 防迴圈保護；套用雲端資料時必傳 { skipSync: true, replaceAll: true }。
+// 4. 統一版號來源：window.BNO_APP_VERSION = APP_VERSION（同步更新 #app-version / #backup-version / #hc-version）。
 
-const APP_VERSION = "v2026-12-21-o";
-const APP_CACHE_VER = "2026-12-21-o";
+const APP_VERSION = "v2026-12-29-d";
+const APP_CACHE_VER = "2026-12-29-d";
+if (typeof window !== "undefined") {
+  window.BNO_APP_VERSION = APP_VERSION;
+}
 const HAS_ROADMAP = Boolean(window.ROADMAP_DATA && window.ROADMAP_HELPERS);
 
 // ==========================================
@@ -428,8 +424,8 @@ const AI_PROMPTS = [
 2. Short Turns: Keep every response very short—maximum 1 to 2 simple sentences, followed by ONE easy question for me to answer.
 3. Sentence Frames: Help me build full sentences by giving me a starter frame when needed (e.g., "Try saying: I would like...").
 4. Gentle Correction:
- - Grammar: If I make a grammar mistake, repeat my sentence correctly in a natural way, explain why in 5 words or less, and ask me to repeat the correct sentence.
- - Pronunciation: If any word I say sounds unclear or mispronounced, say the word slowly in British English and ask me to repeat it once.
+   - Grammar: If I make a grammar mistake, repeat my sentence correctly in a natural way, explain why in 5 words or less, and ask me to repeat the correct sentence.
+   - Pronunciation: If any word I say sounds unclear or mispronounced, say the word slowly in British English and ask me to repeat it once.
 5. Bilingual Safety Net: If I freeze, say "I don't know", or speak in Traditional Chinese, briefly translate the phrase I need into Traditional Chinese and give me the English words to repeat.
 
 Start now by greeting me slowly and asking one simple question about my day.`
@@ -613,7 +609,7 @@ function getRoadmapPromptsSafe(stageFilter, currentStageId) {
 }
 
 // ==========================================
-// 2. 狀態管理（LocalStorage 持久化儲存＋結構驗證）
+// 2. 狀態管理（LocalStorage 持久化儲存＋結構驗證＋Batch 2 欄位保留＋F15 同步接駁）
 // ==========================================
 
 const STORAGE_KEY = "bno_b2_english_state_v1";
@@ -622,6 +618,14 @@ const UI_STATE_KEY = "bno_b2_ui_state_v1";
 const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const STATE_KEYS = ["totalMins", "streak", "lastLitDate", "dailyLog", "phraseStars", "selectedSlots", "phonicsStars", "gateChecks"];
+const OPTIONAL_EXTRA_KEYS = [
+  "lastBackupAt",
+  "customPhrases",
+  "reviewNotes",
+  "listeningLogs",
+  "geseTopicNotes",
+  "blindQuizStats"
+];
 
 const VALID_TABS = new Set(["tab-daily", "tab-phrases", "tab-phonics", "tab-ipa", "tab-ai", "tab-roadmap"]);
 const VALID_PHRASE_CATS = new Set(["all", "supermarket", "school", "gp", "home", "polite"]);
@@ -631,6 +635,27 @@ const VALID_AI_STAGE_FILTERS = new Set(["current", "a1", "a2", "b1", "b2", "all"
 
 function isPlainObject(val) {
   return typeof val === "object" && val !== null && !Array.isArray(val);
+}
+
+function sanitizeJsonValue(val) {
+  if (Array.isArray(val)) return val.map(sanitizeJsonValue);
+  if (isPlainObject(val)) {
+    const out = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (UNSAFE_KEYS.has(k) || typeof v === "function" || v === undefined) continue;
+      out[k] = sanitizeJsonValue(v);
+    }
+    return out;
+  }
+  return val;
+}
+
+function safeDeepClone(val) {
+  try {
+    return sanitizeJsonValue(JSON.parse(JSON.stringify(val)));
+  } catch {
+    return createDefaultState();
+  }
 }
 
 function escapeHtmlAttr(str) {
@@ -765,6 +790,27 @@ function validateAndNormalizeState(parsed) {
     }
   }
 
+  // 安全保留 Batch 1/2 選填欄位（向下相容舊版 JSON 備份，同時絕不誤刪新功能資料）
+  if (Object.prototype.hasOwnProperty.call(parsed, "lastBackupAt")) {
+    if (parsed.lastBackupAt === null || typeof parsed.lastBackupAt === "string") {
+      clean.lastBackupAt = parsed.lastBackupAt;
+    }
+  }
+  ["customPhrases", "reviewNotes", "listeningLogs"].forEach(key => {
+    if (Object.prototype.hasOwnProperty.call(parsed, key) && Array.isArray(parsed[key])) {
+      clean[key] = sanitizeJsonValue(parsed[key]);
+    }
+  });
+  if (Object.prototype.hasOwnProperty.call(parsed, "geseTopicNotes")) {
+    const val = parsed.geseTopicNotes;
+    if (isPlainObject(val) || Array.isArray(val) || typeof val === "string") {
+      clean.geseTopicNotes = sanitizeJsonValue(val);
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(parsed, "blindQuizStats") && isPlainObject(parsed.blindQuizStats)) {
+    clean.blindQuizStats = sanitizeJsonValue(parsed.blindQuizStats);
+  }
+
   return { ok: true, data: clean };
 }
 
@@ -773,8 +819,9 @@ function getTodayStr() {
 }
 
 function getYesterdayStr() {
-  const d = new Date(Date.now() - 86400000);
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(d);
+  // 按 Europe/London 日期字面做 UTC 日曆減 1，避免 GMT/BST 夏冬令時切換日跳錯日
+  const [y, m, d] = getTodayStr().split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
 }
 
 function getWeeklyActiveDays() {
@@ -796,6 +843,7 @@ function getTotalActiveDays() {
 
 let storageReadFailed = false;
 let storageReadErrorMsg = "";
+let isApplyingRemote = false;
 
 function loadState() {
   let raw = null;
@@ -827,16 +875,63 @@ function loadState() {
 }
 
 let state = loadState();
+let lastSavedStateSnapshot = safeDeepClone(state);
 
-function saveState() {
+function mergeDiskExtrasIntoState(targetState) {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const disk = JSON.parse(raw);
+    if (!isPlainObject(disk)) return;
+    OPTIONAL_EXTRA_KEYS.forEach(key => {
+      if (!Object.prototype.hasOwnProperty.call(disk, key)) return;
+      const val = disk[key];
+      if (val === undefined) return;
+      if (key === "lastBackupAt") {
+        if (val === null || typeof val === "string") targetState[key] = val;
+      } else if (key === "customPhrases" || key === "reviewNotes" || key === "listeningLogs") {
+        if (Array.isArray(val)) targetState[key] = sanitizeJsonValue(val);
+      } else if (key === "geseTopicNotes") {
+        if (isPlainObject(val) || Array.isArray(val) || typeof val === "string") {
+          targetState[key] = sanitizeJsonValue(val);
+        }
+      } else if (key === "blindQuizStats") {
+        if (isPlainObject(val)) targetState[key] = sanitizeJsonValue(val);
+      }
+    });
+  } catch {
+    // 忽略磁碟讀取例外，保留現有記憶體狀態
+  }
+}
+
+function saveState(options = {}) {
+  const opts = isPlainObject(options) ? options : {};
+  const skipSync = Boolean(opts.skipSync || isApplyingRemote);
+  const replaceAll = Boolean(opts.replaceAll);
+
+  if (!replaceAll && !isApplyingRemote) {
+    mergeDiskExtrasIntoState(state);
+  }
+
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    return true;
   } catch (err) {
     console.warn("saveState failed:", err);
     showToast("⚠️ 儲存失敗！可能為無痕模式或空間已滿，請先按右上角 💾 複製備份 JSON", 4500);
     return false;
   }
+
+  const prevSnap = lastSavedStateSnapshot;
+  lastSavedStateSnapshot = safeDeepClone(state);
+
+  if (!skipSync && typeof window !== "undefined" && window.BNOCloudSync && typeof window.BNOCloudSync.notifyLocalSave === "function") {
+    try {
+      window.BNOCloudSync.notifyLocalSave(prevSnap, safeDeepClone(lastSavedStateSnapshot));
+    } catch (syncErr) {
+      console.warn("Cloud sync notify skipped:", syncErr);
+    }
+  }
+  return true;
 }
 
 function getTodayRecord() {
@@ -889,7 +984,8 @@ function rollbackTodayFlameIfNeeded(prevMins, nextMins) {
   return true;
 }
 
-function updateStreakAndHeader() {
+function updateStreakAndHeader(options = {}) {
+  const opts = isPlainObject(options) ? options : {};
   const today = getTodayStr();
   const yesterday = getYesterdayStr();
   const todayMins = calculateTodayMins();
@@ -910,7 +1006,7 @@ function updateStreakAndHeader() {
     state.lastLitDate = today;
     stateChanged = true;
   }
-  if (stateChanged && !saveState()) {
+  if (stateChanged && !saveState({ skipSync: Boolean(opts.skipSync || isApplyingRemote) })) {
     state.streak = prevStreak;
     state.lastLitDate = prevLastLitDate;
   }
@@ -2391,9 +2487,9 @@ function renderAI() {
   promptsContainer.innerHTML = list.map(p => {
     const metaHtml = (p.levelTag || p.whenToUse)
       ? `<div class="prompt-meta-row">
-           ${p.levelTag ? `<span class="prompt-level-badge">${escapeHtmlAttr(p.levelTag)}</span>` : ""}
-           ${p.whenToUse ? `<span class="prompt-when-tag">${escapeHtmlAttr(p.whenToUse)}</span>` : ""}
-         </div>`
+          ${p.levelTag ? `<span class="prompt-level-badge">${escapeHtmlAttr(p.levelTag)}</span>` : ""}
+          ${p.whenToUse ? `<span class="prompt-when-tag">${escapeHtmlAttr(p.whenToUse)}</span>` : ""}
+        </div>`
       : "";
     return `
       <div class="card">
@@ -2663,11 +2759,11 @@ function updatePhonicsVoiceBar() {
 
   const voiceSelectHtml = ukVoices.length > 1
     ? `<div class="phonics-voice-row">
-         <select id="phonics-voice-select" class="phonics-voice-select" aria-label="選擇英式語音聲線">
-           ${ukVoices.map(v => `<option value="${escapeHtmlAttr(v.name)}" ${activeVoice && v.name === activeVoice.name ? "selected" : ""}>${escapeHtmlAttr(v.name)}</option>`).join("")}
-         </select>
-         <button type="button" class="btn-mini" id="btn-voice-test">試聽 cat</button>
-       </div>`
+        <select id="phonics-voice-select" class="phonics-voice-select" aria-label="選擇英式語音聲線">
+          ${ukVoices.map(v => `<option value="${escapeHtmlAttr(v.name)}" ${activeVoice && v.name === activeVoice.name ? "selected" : ""}>${escapeHtmlAttr(v.name)}</option>`).join("")}
+        </select>
+        <button type="button" class="btn-mini" id="btn-voice-test">試聽 cat</button>
+      </div>`
     : "";
 
   const noteHtml = !usingMp3Letters
@@ -3152,7 +3248,6 @@ function renderRoadmap() {
     selectedRoadmapStageId = progress.stage.id;
   }
 
-  // Hero 總覽卡片
   const remainText = progress.nextStage
     ? `距下一階段「${escapeHtmlAttr(progress.nextStage.badgeText)}」仲差 ${progress.remainingToNext.toFixed(1)} 小時`
     : (progress.remainingToNext > 0
@@ -3163,9 +3258,9 @@ function renderRoadmap() {
     : "";
   const heroMinPlanHtml = progress.stage.minPlan
     ? `<div class="roadmap-minplan">
-         <div class="roadmap-minplan-title">${escapeHtmlAttr(progress.stage.minPlan.title || "保底版")}${progress.stage.minPlan.mins ? `（${escapeHtmlAttr(progress.stage.minPlan.mins)}）` : ""}</div>
-         <div class="roadmap-minplan-steps">${escapeHtmlAttr(progress.stage.minPlan.steps || "")}</div>
-       </div>`
+        <div class="roadmap-minplan-title">${escapeHtmlAttr(progress.stage.minPlan.title || "保底版")}${progress.stage.minPlan.mins ? `（${escapeHtmlAttr(progress.stage.minPlan.mins)}）` : ""}</div>
+        <div class="roadmap-minplan-steps">${escapeHtmlAttr(progress.stage.minPlan.steps || "")}</div>
+      </div>`
     : "";
 
   heroEl.innerHTML = `
@@ -3192,7 +3287,6 @@ function renderRoadmap() {
     </div>
   `;
 
-  // 階段切換 chips
   chipsEl.innerHTML = window.ROADMAP_DATA.stages.map(st => {
     const isSel = st.id === selectedRoadmapStageId;
     const isCur = st.id === progress.stage.id;
@@ -3208,7 +3302,6 @@ function renderRoadmap() {
     });
   });
 
-  // 詳情卡片
   const stage = getStageByIdSafe(selectedRoadmapStageId);
   const gateItems = getGateItemsForStage(stage);
   const gateMap = isPlainObject(state.gateChecks) ? state.gateChecks : {};
@@ -3216,55 +3309,55 @@ function renderRoadmap() {
 
   const coreFocusHtml = Array.isArray(stage.coreFocus) && stage.coreFocus.length
     ? `<h3 style="font-size:0.95rem;margin:12px 0 6px;">核心訓練重點</h3>
-       <ul class="roadmap-list">${stage.coreFocus.map(cf => `<li><strong>${escapeHtmlAttr(cf.title)}：</strong>${escapeHtmlAttr(cf.detail)}</li>`).join("")}</ul>`
+      <ul class="roadmap-list">${stage.coreFocus.map(cf => `<li><strong>${escapeHtmlAttr(cf.title)}：</strong>${escapeHtmlAttr(cf.detail)}</li>`).join("")}</ul>`
     : "";
 
   const materialsHtml = Array.isArray(stage.materials) && stage.materials.length
     ? `<h3 style="font-size:0.95rem;margin:12px 0 6px;">推薦素材與工具</h3>
-       <ul class="roadmap-list">${stage.materials.map(m => `<li><a href="${escapeHtmlAttr(m.url)}" target="_blank" rel="noopener noreferrer">${escapeHtmlAttr(m.label)} ↗</a>${m.note ? ` — ${escapeHtmlAttr(m.note)}` : ""}</li>`).join("")}</ul>`
+      <ul class="roadmap-list">${stage.materials.map(m => `<li><a href="${escapeHtmlAttr(m.url)}" target="_blank" rel="noopener noreferrer">${escapeHtmlAttr(m.label)} ↗</a>${m.note ? ` — ${escapeHtmlAttr(m.note)}` : ""}</li>`).join("")}</ul>`
     : "";
 
   const gatesHtml = gateItems.length
     ? `<div class="section-title-row" style="margin-top:12px;">
-         <h3 style="font-size:0.95rem;margin:0;">進階自檢 Gate</h3>
-         <span class="badge-blue">${gateDone} / ${gateItems.length}</span>
-       </div>
-       <div class="stack-list compact">
-         ${gateItems.map(g => {
-           const checked = gateMap[g.id] === 1;
-           const metaHtml = (g.metric || g.target)
-             ? `<div class="gate-meta">
-                  ${g.metric ? `<span>評估：${escapeHtmlAttr(g.metric)}</span>` : ""}
-                  ${g.target ? `<span class="gate-target">目標：${escapeHtmlAttr(g.target)}</span>` : ""}
-                </div>`
-             : "";
-           return `<button type="button" class="gate-item ${checked ? "checked" : ""}" role="checkbox" aria-checked="${checked ? "true" : "false"}" data-gate-id="${escapeHtmlAttr(g.id)}">
-             <span class="gate-check-box" aria-hidden="true">${checked ? "✓" : ""}</span>
-             <span class="gate-body">
-               <span class="gate-label">${escapeHtmlAttr(g.label)}</span>
-               ${metaHtml}
-             </span>
-           </button>`;
-         }).join("")}
-       </div>`
+        <h3 style="font-size:0.95rem;margin:0;">進階自檢 Gate</h3>
+        <span class="badge-blue">${gateDone} / ${gateItems.length}</span>
+      </div>
+      <div class="stack-list compact">
+        ${gateItems.map(g => {
+          const checked = gateMap[g.id] === 1;
+          const metaHtml = (g.metric || g.target)
+            ? `<div class="gate-meta">
+                ${g.metric ? `<span>評估：${escapeHtmlAttr(g.metric)}</span>` : ""}
+                ${g.target ? `<span class="gate-target">目標：${escapeHtmlAttr(g.target)}</span>` : ""}
+              </div>`
+            : "";
+          return `<button type="button" class="gate-item ${checked ? "checked" : ""}" role="checkbox" aria-checked="${checked ? "true" : "false"}" data-gate-id="${escapeHtmlAttr(g.id)}">
+            <span class="gate-check-box" aria-hidden="true">${checked ? "✓" : ""}</span>
+            <span class="gate-body">
+              <span class="gate-label">${escapeHtmlAttr(g.label)}</span>
+              ${metaHtml}
+            </span>
+          </button>`;
+        }).join("")}
+      </div>`
     : "";
 
   const subMilestones = Array.isArray(stage.subMilestones) ? stage.subMilestones : [];
   let firstUpcomingFound = false;
   const subMsHtml = subMilestones.length
     ? `<h3 style="font-size:0.95rem;margin:12px 0 6px;">階段內小里程碑</h3>
-       <ul class="submilestone-list">
-         ${subMilestones.map(m => {
-           const reached = hours >= m.atHours;
-           let cls = "";
-           if (reached) cls = "reached";
-           else if (!firstUpcomingFound) { cls = "next"; firstUpcomingFound = true; }
-           return `<li class="submilestone-item ${cls}">
-             <span class="submilestone-hours">${reached ? "✓" : "○"} ${m.atHours}h</span>
-             <span>${escapeHtmlAttr(m.label)}</span>
-           </li>`;
-         }).join("")}
-       </ul>`
+      <ul class="submilestone-list">
+        ${subMilestones.map(m => {
+          const reached = hours >= m.atHours;
+          let cls = "";
+          if (reached) cls = "reached";
+          else if (!firstUpcomingFound) { cls = "next"; firstUpcomingFound = true; }
+          return `<li class="submilestone-item ${cls}">
+            <span class="submilestone-hours">${reached ? "✓" : "○"} ${m.atHours}h</span>
+            <span>${escapeHtmlAttr(m.label)}</span>
+          </li>`;
+        }).join("")}
+      </ul>`
     : "";
 
   detailEl.innerHTML = `
@@ -3306,7 +3399,6 @@ function renderRoadmap() {
     });
   }
 
-  // 考試資訊卡（examInfo）
   const ex = window.ROADMAP_DATA.examInfo;
   if (ex) {
     const phasesHtml = Array.isArray(ex.phases) && ex.phases.length
@@ -3314,12 +3406,12 @@ function renderRoadmap() {
       : "";
     const funcsHtml = Array.isArray(ex.functions) && ex.functions.length
       ? `<h3 style="font-size:0.95rem;margin:10px 0 6px;">核心語言功能（8 項）</h3>
-         <ul class="roadmap-list">${ex.functions.map(fn => `<li>${escapeHtmlAttr(fn)}</li>`).join("")}</ul>`
+        <ul class="roadmap-list">${ex.functions.map(fn => `<li>${escapeHtmlAttr(fn)}</li>`).join("")}</ul>`
       : "";
     const urlsHtml = Array.isArray(ex.officialUrls) && ex.officialUrls.length
       ? `<div class="inline-btns" style="margin-top:10px;">
-           ${ex.officialUrls.map(u => `<a class="btn-mini task-ext-link" href="${escapeHtmlAttr(u.url)}" target="_blank" rel="noopener noreferrer">${escapeHtmlAttr(u.label)} ↗</a>`).join("")}
-         </div>`
+          ${ex.officialUrls.map(u => `<a class="btn-mini task-ext-link" href="${escapeHtmlAttr(u.url)}" target="_blank" rel="noopener noreferrer">${escapeHtmlAttr(u.label)} ↗</a>`).join("")}
+        </div>`
       : "";
     examEl.innerHTML = `
       <div class="card">
@@ -3338,7 +3430,7 @@ function renderRoadmap() {
 }
 
 // ==========================================
-// 5. 底部導航切換與初始化
+// 5. 底部導航切換、初始化與備份視窗
 // ==========================================
 
 function switchTab(targetTab, { skipScroll = false, skipSave = false } = {}) {
@@ -3423,8 +3515,9 @@ const appVersionEl = document.getElementById("app-version");
 if (appVersionEl) appVersionEl.textContent = APP_VERSION;
 const backupVersionEl = document.getElementById("backup-version");
 if (backupVersionEl) backupVersionEl.textContent = APP_VERSION;
+const hcVersionEl = document.getElementById("hc-version");
+if (hcVersionEl) hcVersionEl.textContent = APP_VERSION;
 
-// 還原篩選與語速 UI 狀態
 syncFilterChipGroup("phrase-filters", "data-cat", activePhraseCat);
 syncFilterChipGroup("ipa-filters", "data-group", activeIpaGroup);
 syncFilterChipGroup("phonics-filters", "data-pcat", activePhonicsTab);
@@ -3442,7 +3535,6 @@ renderAI();
 renderRoadmap();
 renderResumeBanner();
 
-// 同日重開／被系統清頁返嚟：自動停喺原本分頁；跨日則預設落「今日打卡」＋頂部顯示續讀條
 if (uiState.lastActiveDate === getTodayStr() && uiState.activeTab !== "tab-daily") {
   switchTab(uiState.activeTab, { skipScroll: true, skipSave: true });
 }
@@ -3479,6 +3571,7 @@ document.getElementById("btn-rescue-15").addEventListener("click", () => {
 const backupModal = document.getElementById("backup-modal");
 const backupTextarea = document.getElementById("backup-textarea");
 document.getElementById("btn-open-backup").addEventListener("click", () => {
+  mergeDiskExtrasIntoState(state);
   backupTextarea.value = JSON.stringify(state, null, 2);
   backupModal.classList.remove("hidden");
 });
@@ -3519,7 +3612,7 @@ function importBackupJsonText(rawText) {
 
   const prevState = state;
   state = result.data;
-  if (!saveState()) {
+  if (!saveState({ replaceAll: true })) {
     state = prevState;
     showToast("⚠️ 還原中止：無法寫入瀏覽器儲存空間，原有狀態已保留", 4500);
     return;
@@ -3531,11 +3624,15 @@ function importBackupJsonText(rawText) {
   renderPhonics();
   renderAI();
   renderRoadmap();
+  try {
+    window.dispatchEvent(new CustomEvent("bno:remote-sync", { detail: { updatedAt: Date.now(), source: "import" } }));
+  } catch {}
   showToast("✅ 學習紀錄已還原！");
   backupModal.classList.add("hidden");
 }
 
 document.getElementById("btn-export-json").addEventListener("click", () => {
+  mergeDiskExtrasIntoState(state);
   backupTextarea.value = JSON.stringify(state, null, 2);
   copyTextFallback(
     backupTextarea.value,
@@ -3547,6 +3644,7 @@ document.getElementById("btn-export-json").addEventListener("click", () => {
 const btnDownloadJson = document.getElementById("btn-download-json");
 if (btnDownloadJson) {
   btnDownloadJson.addEventListener("click", () => {
+    mergeDiskExtrasIntoState(state);
     const jsonText = JSON.stringify(state, null, 2);
     backupTextarea.value = jsonText;
     const filename = `bno-b2-backup-${getTodayStr()}.json`;
@@ -3656,7 +3754,7 @@ function updateOnlineStatus(notify) {
   }
   if (notify) {
     if (isOffline) {
-      showToast("📴 目前離線：打卡進度仍會存喺本機", 3000);
+      showToast("📡 目前離線：打卡進度仍會存喺本機", 3000);
     } else {
       showToast("📶 已重新連線", 2200);
     }
@@ -3666,6 +3764,78 @@ function updateOnlineStatus(notify) {
 updateOnlineStatus(false);
 window.addEventListener("offline", () => updateOnlineStatus(true));
 window.addEventListener("online", () => updateOnlineStatus(true));
+
+// ==========================================
+// 5B. F15 跨裝置同步橋接物件（window.BNOAppBridge）
+// ==========================================
+
+function applyRemoteState(remoteData) {
+  if (!isPlainObject(remoteData)) return false;
+  const result = validateAndNormalizeState(remoteData);
+  if (!result.ok) {
+    console.warn("applyRemoteState rejected invalid data:", result.error);
+    return false;
+  }
+  const prevState = state;
+  isApplyingRemote = true;
+  try {
+    state = result.data;
+    if (!saveState({ skipSync: true, replaceAll: true })) {
+      state = prevState;
+      return false;
+    }
+    updateStreakAndHeader({ skipSync: true });
+    renderChecklist();
+    renderPhrases();
+    renderPhonics();
+    renderIPA();
+    renderAI();
+    renderRoadmap();
+    if (backupModal && !backupModal.classList.contains("hidden") && backupTextarea) {
+      backupTextarea.value = JSON.stringify(state, null, 2);
+    }
+    try {
+      window.dispatchEvent(new CustomEvent("bno:remote-sync", { detail: { updatedAt: Date.now(), source: "remote" } }));
+    } catch {}
+    return true;
+  } finally {
+    isApplyingRemote = false;
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.BNOAppBridge = {
+    getVersion: () => APP_VERSION,
+    storageKey: STORAGE_KEY,
+    createDefaultState,
+    validateState: validateAndNormalizeState,
+    getState: () => {
+      const copy = safeDeepClone(state);
+      mergeDiskExtrasIntoState(copy);
+      return copy;
+    },
+    getDiskState: () => {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return safeDeepClone(state);
+        const parsed = JSON.parse(raw);
+        const res = validateAndNormalizeState(parsed);
+        return res.ok ? res.data : safeDeepClone(state);
+      } catch {
+        return safeDeepClone(state);
+      }
+    },
+    getRecordMins,
+    getTodayStr,
+    getYesterdayStr,
+    showToast,
+    applyRemoteState
+  };
+}
+
+// ==========================================
+// 6. Service Worker 註冊與自動更新（SKIP_WAITING）
+// ==========================================
 
 if ("serviceWorker" in navigator) {
   let swRefreshing = false;
@@ -3690,7 +3860,7 @@ if ("serviceWorker" in navigator) {
         });
       })
       .catch((err) => {
-        console.warn("SW register failed:", err);
+        console.warn("ServiceWorker registration failed:", err);
       });
   });
 }

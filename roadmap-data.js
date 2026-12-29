@@ -1,4 +1,4 @@
-// 版本：v2026-12-21-o（底稿：A1-B2 完整路線圖模組 v2026-12-21-l，配合 -m 完整版 app.js 升級）
+// 版本：v2026-12-29-d（底稿：v2026-12-21-o）— 僅同步升版至 v2026-12-29-d，完整保留 A1–B2 路線圖與 8 條進階 AI 指令
 // 依賴：無（純資料＋純函式，須於 app.js 之前載入）
 // 對應：app.js 既有門檻（0 / 50 / 250 / 700 / 1460 小時）、DAILY_TASKS（t1–t6）、AI_PROMPTS[0..4]
 
@@ -19,8 +19,8 @@
 
   const ROADMAP_DATA = {
     schemaVersion: 1,
-    version: "v2026-12-21-o",
-    updatedAt: "2026-12-22",
+    version: "v2026-12-29-d",
+    updatedAt: "2026-12-29",
     totalTargetHours: 1460, // 4 年 × 365 日 × 1 小時
     dailyTargetMins: 60,
     dailyMinMins: 15, // 與 app.js 火焰保底門檻一致
@@ -401,9 +401,9 @@ Setup:
 2. After your prompt, give SHORT, realistic responses (1–2 sentences) only answering what I ask—do NOT lead the conversation for me.
 3. If I stay passive and ask nothing, wait politely and let the brief pause remind me to take the initiative. Only gently nudge if I genuinely ask for help.
 4. After ~4 minutes (about 6–8 turns), end the task and give crisp feedback on:
-   - Initiative: Did I ask effective follow-up questions to uncover the real issue?
-   - Functions: Did I express uncertainty/empathy, weigh pros & cons, and make tailored suggestions?
-   - 3 natural British interactive phrases I should steal for next time (e.g., "That sounds tricky—what's holding you back?", "Have you weighed up...?", "If I were in your shoes...").
+  - Initiative: Did I ask effective follow-up questions to uncover the real issue?
+  - Functions: Did I express uncertainty/empathy, weigh pros & cons, and make tailored suggestions?
+  - 3 natural British interactive phrases I should steal for next time (e.g., "That sounds tricky—what's holding you back?", "Have you weighed up...?", "If I were in your shoes...").
 
 Start immediately by delivering the opening prompt in natural British English.`
           },

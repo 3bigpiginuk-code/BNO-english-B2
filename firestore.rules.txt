@@ -1,0 +1,69 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(userId) {
+      return request.auth != null
+        && request.auth.uid == userId
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == "your-email@gmail.com"; // ← 務必改為本人全小寫 Google 登入電郵
+    }
+
+    function isValidDateOrEmpty(val) {
+      return val is string && (val == "" || val.matches("^\\d{4}-\\d{2}-\\d{2}$"));
+    }
+
+    function isValidOptionalExtras(d) {
+      return (!("lastBackupAt" in d) || d.lastBackupAt == null || d.lastBackupAt is string)
+        && (!("customPhrases" in d) || d.customPhrases is list)
+        && (!("reviewNotes" in d) || d.reviewNotes is list)
+        && (!("listeningLogs" in d) || d.listeningLogs is list)
+        && (!("geseTopicNotes" in d) || d.geseTopicNotes is map || d.geseTopicNotes is list || d.geseTopicNotes is string)
+        && (!("blindQuizStats" in d) || d.blindQuizStats is map);
+    }
+
+    function isValidCoreData(d) {
+      return d is map
+        && d.keys().hasAll([
+          "totalMins",
+          "streak",
+          "lastLitDate",
+          "dailyLog",
+          "phraseStars",
+          "selectedSlots",
+          "phonicsStars",
+          "gateChecks"
+        ])
+        && d.size() <= 40
+        && d.totalMins is number && d.totalMins >= 0
+        && d.streak is int && d.streak >= 0
+        && isValidDateOrEmpty(d.lastLitDate)
+        && d.dailyLog is map
+        && d.phraseStars is map
+        && d.selectedSlots is map
+        && d.phonicsStars is map
+        && d.gateChecks is map
+        && isValidOptionalExtras(d);
+    }
+
+    function isValidPayload(docData) {
+      return docData.keys().hasAll(["data", "meta"])
+        && docData.keys().hasOnly(["data", "meta", "serverUpdatedAt"])
+        && docData.meta is map
+        && docData.meta.size() <= 20
+        && isValidCoreData(docData.data);
+    }
+
+    match /users/{userId}/sync/progress {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidPayload(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 其餘所有路徑一律拒絕讀寫
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
