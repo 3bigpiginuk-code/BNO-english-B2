@@ -213,8 +213,8 @@ var APP_VER = getAppVersion();
     setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
   }
 
-  // -------------------------------------------------------
-  // F02：鎖定顯示新版號（防止舊 app.js 內寫死的舊版號覆寫 DOM）
+    // -------------------------------------------------------
+  // F02：僅執行單次版號同步（已移除 MutationObserver 與延時覆寫）
   // -------------------------------------------------------
   function enforceVersionBadge() {
     var ids = ["app-version", "backup-version", "hc-version"];
@@ -226,17 +226,8 @@ var APP_VER = getAppVersion();
 
   function observeVersionNodes() {
     enforceVersionBadge();
-    if ("MutationObserver" in window) {
-      ["app-version", "backup-version"].forEach(function (id) {
-        var el = document.getElementById(id);
-        if (!el) return;
-        var mo = new MutationObserver(function () { enforceVersionBadge(); });
-        mo.observe(el, { childList: true, characterData: true, subtree: true });
-      });
-    }
-    setTimeout(enforceVersionBadge, 200);
-    setTimeout(enforceVersionBadge, 800);
   }
+
 
   // -------------------------------------------------------
   // F05：外觀主題與字級
