@@ -3,7 +3,17 @@
 (function () {
   "use strict";
 
-  var APP_VER = "v2026-12-29-b";
+  function getAppVersion() {
+  if (typeof window !== "undefined" && typeof window.BNO_APP_VERSION === "string" && window.BNO_APP_VERSION.trim()) {
+    return window.BNO_APP_VERSION.trim();
+  }
+  var attr = document.documentElement && document.documentElement.getAttribute("data-app-version");
+  if (attr && attr.trim()) return attr.trim();
+  var el = document.getElementById("app-version");
+  return (el && el.textContent && el.textContent.trim()) ? el.textContent.trim() : "";
+}
+var APP_VER = getAppVersion();
+
   var STATE_KEY = "bno_b2_english_state_v1";
   var UI_KEY = "bno_b2_ui_state_v1";
   var SNAPSHOT_KEY = "bno_b2_pre_restore_snapshot_v1";
