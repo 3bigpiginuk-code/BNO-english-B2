@@ -1,5 +1,5 @@
 {
-  "version": "v2026-12-29-c",
+  "version": "v2026-12-29-d",
   "baseUrl": "./audio/phonics",
   "letterPrefix": "",
   "wordPrefix": "word-",
@@ -32,7 +32,7 @@
     "z"
   ],
   "words": [],
-  "_note": "目前尚未上傳 word-*.mp3，故 words 暫留空陣列以免觸發 404；待 46 個 word-*.mp3 上傳至 audio/phonics/ 後，請改用 phonics-manifest-words-ready-v2026-12-29-c.json 覆蓋本檔。",
+  "_note": "目前尚未上傳 word-*.mp3，故 words 暫留空陣列以免觸發 404；待 46 個 word-*.mp3 上傳至 audio/phonics/ 後，請改用 phonics-manifest-words-ready 覆蓋並同步升版 version。",
   "plannedWords": [
     "bad",
     "bed",
