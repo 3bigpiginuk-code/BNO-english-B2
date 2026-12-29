@@ -1,6 +1,6 @@
 <!DOCTYPE html>
-<!-- 版本：v2026-12-29-c（底稿：v2026-12-29-b）— Batch 3（F14）：加入 batch3.js（PWA shortcuts 路由 + .ics 每日提醒匯出）與全專案同步升版 -->
-<html lang="zh-Hant">
+<!-- 版本：v2026-12-29-d（底稿：v2026-12-29-c）— Batch 4（F15）：接入 sync.js 跨裝置雲端同步面板與 data-app-version 單一版號來源 -->
+<html lang="zh-Hant" data-app-version="v2026-12-29-d">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -13,10 +13,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>BNO 4年英語 B2 通關</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='110' fill='%231e3a8a'/%3E%3Ctext x='50%25' y='46%25' font-size='180' text-anchor='middle' dominant-baseline='middle' fill='%23ffffff' font-family='sans-serif' font-weight='bold'%3EB2%3C/text%3E%3Ctext x='50%25' y='74%25' font-size='64' text-anchor='middle' dominant-baseline='middle' fill='%23fbbf24' font-family='sans-serif' font-weight='bold'%3EUK GESE 7%3C/text%3E%3C/svg%3E">
-  <link rel="manifest" href="./manifest.json?v=2026-12-29-c">
-  <link rel="stylesheet" href="./style.css?v=2026-12-29-c">
+  <link rel="manifest" href="./manifest.json?v=2026-12-29-d">
+  <link rel="stylesheet" href="./style.css?v=2026-12-29-d">
   <style>
-    /* Batch 1 (F03–F06) + Batch 2 (F07–F13) + Batch 3 (F14) 增量樣式：兼容深淺色變數與 44px 觸控高度 */
+    /* Batch 1 (F03–F06) + Batch 2 (F07–F13) + Batch 3 (F14) + Batch 4 (F15) 增量樣式：兼容深淺色變數與 44px 觸控高度 */
     :root[data-theme="light"] { color-scheme: light; --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; --muted: #475569; --border: #e2e8f0; }
     :root[data-theme="dark"] { color-scheme: dark; --bg: #0b1120; --card: #162033; --text: #e2e8f0; --muted: #cbd5e1; --border: #2c3a52; --surface-subtle: #1e293b; --nav-bg: #0f172a; }
     :root[data-font-size="large"] { font-size: 18px; }
@@ -34,7 +34,7 @@
     .health-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
     .health-item { padding: 8px; border-radius: 8px; background: var(--card, #fff); border: 1px solid var(--border, #e2e8f0); }
     .health-label { display: block; font-size: 0.75rem; color: var(--muted, #475569); }
-    .health-val { font-weight: 700; font-size: 0.9rem; }
+    .health-val { font-weight: 700; font-size: 0.9rem; overflow-wrap: anywhere; }
     .pref-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-top: 8px; }
     .pref-select { min-height: 44px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border-strong, #cbd5e1); background: var(--card, #fff); color: var(--text, #0f172a); font-size: 0.88rem; }
     .heatmap-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin: 10px 0; }
@@ -85,6 +85,17 @@
     .b2-quiz-btn { min-height: 48px; font-size: 1rem; font-weight: 700; }
     .b2-muted { color: var(--muted, #475569); font-size: 0.82rem; margin: 4px 0 0; }
     .b2-audio { width: 100%; margin-top: 8px; }
+
+    /* Batch 4 (F15) 雲端同步面板樣式 */
+    .cloud-sync-box {
+      margin-top: 12px; padding: 12px; border-radius: 12px;
+      background: var(--soft-blue, #eff6ff); border: 1px solid var(--soft-blue-border, #bfdbfe);
+      font-size: 0.85rem;
+    }
+    .cloud-sync-box h3 { margin: 0 0 6px; font-size: 0.92rem; color: var(--soft-blue-text, #1e40af); }
+    .sync-status-text { margin: 0 0 8px; font-size: 0.83rem; line-height: 1.45; color: var(--text, #0f172a); overflow-wrap: anywhere; }
+    .sync-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .sync-actions .btn { min-height: 44px; flex: 1 1 130px; }
   </style>
 </head>
 <body>
@@ -92,7 +103,7 @@
     <div class="header-top">
       <div>
         <h1><span aria-hidden="true">🇬🇧</span> BNO 4年英語 B2 通關</h1>
-        <p class="subtitle">CEFR A1 → Trinity GESE Grade 7 <span id="app-version" class="version-tag">v2026-12-29-c</span></p>
+        <p class="subtitle">CEFR A1 → Trinity GESE Grade 7 <span id="app-version" class="version-tag">v2026-12-29-d</span></p>
       </div>
       <div class="header-actions">
         <div id="streak-badge" class="streak-badge" title="每日完成至少 15 分鐘即可延續火焰">
@@ -343,6 +354,17 @@
         <button type="button" id="btn-reset-today" class="btn btn-outline" title="清除今日任務勾選與加時紀錄（會先跳出確認視窗）">↺ 重設今日紀錄</button>
       </div>
 
+      <!-- F15：Firebase Firestore 跨裝置自動同步 -->
+      <div id="cloud-sync-box" class="cloud-sync-box" aria-label="雲端自動同步設定">
+        <h3><span aria-hidden="true">☁️</span> 跨裝置雲端自動同步（選配）</h3>
+        <p id="sync-status-text" class="sync-status-text" role="status" aria-live="polite">檢查雲端設定中…（未登入時照常純本機使用）</p>
+        <div class="sync-actions">
+          <button type="button" id="btn-sync-signin" class="btn btn-primary">🔐 Google 登入同步</button>
+          <button type="button" id="btn-sync-now" class="btn btn-outline hidden">🔄 立即同步</button>
+          <button type="button" id="btn-sync-signout" class="btn btn-outline hidden">🚪 登出雲端</button>
+        </div>
+      </div>
+
       <!-- F05：手動深淺色／字級切換 -->
       <div class="appearance-box">
         <h3><span aria-hidden="true">🎨</span> 外觀與閱讀設定</h3>
@@ -367,16 +389,17 @@
       <div class="health-check-box" id="health-check-box">
         <h3><span aria-hidden="true">🩺</span> 離線與快取健檢</h3>
         <div class="health-grid">
-          <div class="health-item"><span class="health-label">當前版本</span><span id="hc-version" class="health-val">v2026-12-29-c</span></div>
+          <div class="health-item"><span class="health-label">當前版本</span><span id="hc-version" class="health-val">v2026-12-29-d</span></div>
           <div class="health-item"><span class="health-label">SW 狀態</span><span id="hc-sw-status" class="health-val">檢查中…</span></div>
           <div class="health-item"><span class="health-label">已快取 MP3</span><span id="hc-mp3-count" class="health-val">計算中…</span></div>
           <div class="health-item"><span class="health-label">本機儲存</span><span id="hc-storage-kb" class="health-val">計算中…</span></div>
+          <div class="health-item" style="grid-column: 1 / -1;"><span class="health-label">雲端同步</span><span id="hc-sync-status" class="health-val">檢查中…</span></div>
         </div>
         <button type="button" id="btn-force-update" class="btn btn-outline" style="width:100%;">↻ 強制檢查更新</button>
       </div>
 
       <!-- F14：每日學習提醒 (.ics) 由 batch3.js 自動掛載於此處 -->
-      <p class="version-footer">目前版本：<span id="backup-version">v2026-12-29-c</span></p>
+      <p class="version-footer">目前版本：<span id="backup-version">v2026-12-29-d</span></p>
     </div>
   </div>
 
@@ -405,9 +428,10 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="./roadmap-data.js?v=2026-12-29-c"></script>
-  <script src="./app.js?v=2026-12-29-c"></script>
-  <script src="./batch2.js?v=2026-12-29-c"></script>
-  <script src="./batch3.js?v=2026-12-29-c"></script>
+  <script src="./roadmap-data.js?v=2026-12-29-d"></script>
+  <script src="./app.js?v=2026-12-29-d"></script>
+  <script src="./batch2.js?v=2026-12-29-d"></script>
+  <script src="./batch3.js?v=2026-12-29-d"></script>
+  <script type="module" src="./sync.js?v=2026-12-29-d"></script>
 </body>
 </html>
