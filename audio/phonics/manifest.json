@@ -1,5 +1,5 @@
 {
-  "version": "v2026-12-21-m",
+  "version": "v2026-12-29-c",
   "baseUrl": "./audio/phonics",
   "letterPrefix": "",
   "wordPrefix": "word-",
@@ -31,5 +31,207 @@
     "y",
     "z"
   ],
-  "words": []
+  "words": [],
+  "_note": "目前尚未上傳 word-*.mp3，故 words 暫留空陣列以免觸發 404；待 46 個 word-*.mp3 上傳至 audio/phonics/ 後，請改用 phonics-manifest-words-ready-v2026-12-29-c.json 覆蓋本檔。",
+  "plannedWords": [
+    "bad",
+    "bed",
+    "berry",
+    "bus",
+    "cab",
+    "cap",
+    "cart",
+    "cat",
+    "caught",
+    "coat",
+    "cot",
+    "cup",
+    "cut",
+    "dog",
+    "food",
+    "fool",
+    "foot",
+    "free",
+    "full",
+    "hat",
+    "hot",
+    "hut",
+    "leg",
+    "lice",
+    "lid",
+    "light",
+    "map",
+    "mop",
+    "pan",
+    "pen",
+    "pig",
+    "pin",
+    "pot",
+    "rice",
+    "right",
+    "sat",
+    "sheep",
+    "ship",
+    "sit",
+    "sun",
+    "ten",
+    "then",
+    "thin",
+    "three",
+    "very",
+    "wary"
+  ],
+  "plannedWordGroups": {
+    "cvc20": [
+      "cat",
+      "sat",
+      "pan",
+      "map",
+      "bed",
+      "pen",
+      "ten",
+      "leg",
+      "pin",
+      "sit",
+      "pig",
+      "lid",
+      "dog",
+      "hot",
+      "pot",
+      "mop",
+      "cup",
+      "sun",
+      "bus",
+      "hut"
+    ],
+    "minimalPairs15": [
+      {
+        "pair": [
+          "three",
+          "free"
+        ],
+        "ipa": "/θ/ vs /f/",
+        "source": "IPA #1 + batch2"
+      },
+      {
+        "pair": [
+          "thin",
+          "then"
+        ],
+        "ipa": "/θ/ vs /ð/",
+        "source": "batch2"
+      },
+      {
+        "pair": [
+          "very",
+          "wary"
+        ],
+        "ipa": "/v/ vs /w/",
+        "source": "IPA #3"
+      },
+      {
+        "pair": [
+          "very",
+          "berry"
+        ],
+        "ipa": "/v/ vs /b/",
+        "source": "batch2"
+      },
+      {
+        "pair": [
+          "sheep",
+          "ship"
+        ],
+        "ipa": "/iː/ vs /ɪ/",
+        "source": "IPA #5 + batch2"
+      },
+      {
+        "pair": [
+          "bad",
+          "bed"
+        ],
+        "ipa": "/æ/ vs /e/",
+        "source": "IPA #6 + batch2"
+      },
+      {
+        "pair": [
+          "food",
+          "foot"
+        ],
+        "ipa": "/uː/ vs /ʊ/",
+        "source": "IPA #7"
+      },
+      {
+        "pair": [
+          "full",
+          "fool"
+        ],
+        "ipa": "/ʊ/ vs /uː/",
+        "source": "batch2"
+      },
+      {
+        "pair": [
+          "caught",
+          "cot"
+        ],
+        "ipa": "/ɔː/ vs /ɒ/",
+        "source": "IPA #8"
+      },
+      {
+        "pair": [
+          "coat",
+          "caught"
+        ],
+        "ipa": "/əʊ/ vs /ɔː/",
+        "source": "batch2"
+      },
+      {
+        "pair": [
+          "cart",
+          "cut"
+        ],
+        "ipa": "/ɑː/ vs /ʌ/",
+        "source": "IPA #9"
+      },
+      {
+        "pair": [
+          "right",
+          "light"
+        ],
+        "ipa": "/r/ vs /l/",
+        "source": "IPA #10 + batch2"
+      },
+      {
+        "pair": [
+          "rice",
+          "lice"
+        ],
+        "ipa": "/r/ vs /l/",
+        "source": "batch2"
+      },
+      {
+        "pair": [
+          "cap",
+          "cab"
+        ],
+        "ipa": "/p/ vs /b/",
+        "source": "batch2"
+      },
+      {
+        "pair": [
+          "hat",
+          "hot"
+        ],
+        "ipa": "/æ/ vs /ɒ/",
+        "source": "batch2 CVC quiz"
+      }
+    ],
+    "bonusBatch2QuizCvc": [
+      "bat",
+      "log",
+      "run",
+      "red",
+      "big"
+    ]
+  }
 }
