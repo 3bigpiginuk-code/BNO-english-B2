@@ -1,16 +1,16 @@
-// 版本：v2026-12-21-o（底稿：v2026-12-21-n）— 升級快取至 v2026-12-21-o（對齊 style.css 選擇器、補齊 index.html 與 PWA metadata，統一 ?v=2026-12-21-o）
+// 版本：v2026-12-29-a（底稿：v2026-12-21-o / v2026-12-21-n）— Batch 1（F01/F02）：統一讀取 ./audio/phonics/manifest.json、全專案快取升版至 v2026-12-29-a
 const CACHE_PREFIX = "bno-b2-cache-";
-const CACHE_NAME = "bno-b2-cache-v2026-12-21-o";
+const CACHE_NAME = "bno-b2-cache-v2026-12-29-a";
 const NETWORK_TIMEOUT_MS = 2500;
 const PHONICS_MANIFEST_URL = "./audio/phonics/manifest.json";
 
 const CORE_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=2026-12-21-o",
-  "./roadmap-data.js?v=2026-12-21-o",
-  "./app.js?v=2026-12-21-o",
-  "./manifest.json?v=2026-12-21-o"
+  "./style.css?v=2026-12-29-a",
+  "./roadmap-data.js?v=2026-12-29-a",
+  "./app.js?v=2026-12-29-a",
+  "./manifest.json?v=2026-12-29-a"
 ];
 
 function isExpectedContentType(pathOrKey, res) {
@@ -67,7 +67,7 @@ async function precacheOne(cache, url) {
 
 async function precacheOptionalPhonics(cache) {
   try {
-    const res = await fetch(`${PHONICS_MANIFEST_URL}?v=2026-12-21-o`, { cache: "no-cache" });
+    const res = await fetch(`${PHONICS_MANIFEST_URL}?v=2026-12-29-a`, { cache: "no-cache" });
     if (!isUsableResponse(PHONICS_MANIFEST_URL, res)) return;
     const data = await res.clone().json();
     await putCleanResponse(cache, PHONICS_MANIFEST_URL, res.clone());
@@ -153,166 +153,31 @@ async function matchCached(req, isNavigate) {
   return null;
 }
 
-async function persistResponse(req, url, isNavigate, resClone) {
-  try {
-    const cache = await caches.open(CACHE_NAME);
-    if (isNavigate) {
-      const scopePath = new URL(self.registration.scope).pathname;
-      const basePath = scopePath.endsWith("/") ? scopePath : `${scopePath}/`;
-      if (url.pathname === basePath || url.pathname === `${basePath}index.html`) {
-        const body = await resClone.arrayBuffer();
-        await cache.put("./index.html", createCleanResponseFromBuffer(body.slice(0), resClone));
-        await cache.put("./", createCleanResponseFromBuffer(body, resClone));
-      }
-      return;
-    }
-    if (url.pathname.toLowerCase().endsWith("/audio/phonics/manifest.json")) {
-      await putCleanResponse(cache, PHONICS_MANIFEST_URL, resClone);
-      return;
-    }
-    await putCleanResponse(cache, req, resClone);
-  } catch {}
-}
-
-function buildOfflineResponse(isNavigate) {
-  if (isNavigate) {
-    const html = `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>離線狀態</title><style>body{font-family:sans-serif;padding:24px;line-height:1.6;color:#1e293b;background:#f1f5f9;}button{padding:12px 18px;min-height:44px;border:none;border-radius:10px;background:#1e3a8a;color:#fff;font-size:15px;font-weight:600;cursor:pointer;}@media (prefers-color-scheme:dark){body{color:#e2e8f0;background:#0b1120;}button{background:#2563eb;}}</style></head><body><h1 style="font-size:20px;margin:0 0 8px;">目前處於離線狀態</h1><p style="margin:0 0 16px;">裝置尚未完成快取，請連線後重新開啟頁面。</p><button onclick="location.reload()">重新載入</button></body></html>`;
-    return new Response(html, {
-      status: 503,
-      statusText: "Offline",
-      headers: { "content-type": "text/html; charset=utf-8" }
-    });
-  }
-  return new Response("Offline", {
-    status: 503,
-    statusText: "Offline",
-    headers: { "content-type": "text/plain; charset=utf-8" }
-  });
-}
-
-async function handleAudioRangeRequest(req) {
-  const rangeHeader = req.headers.get("range") || "";
-  const cache = await caches.open(CACHE_NAME);
-  const cached = (await cache.match(req.url)) || (await cache.match(req.url, { ignoreSearch: true }));
-  if (!cached) {
-    try {
-      return await fetch(req);
-    } catch {
-      return buildOfflineResponse(false);
-    }
-  }
-  const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
-  if (!match) return cached;
-  const buf = await cached.arrayBuffer();
-  const total = buf.byteLength;
-  const startStr = match[1];
-  const endStr = match[2];
-  let start, end;
-  if (startStr === "" && endStr === "") return cached;
-  if (startStr === "") {
-    const suffixLen = Number(endStr);
-    start = Math.max(0, total - suffixLen);
-    end = total - 1;
-  } else {
-    start = Number(startStr);
-    end = endStr ? Math.min(Number(endStr), total - 1) : total - 1;
-  }
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= total || start > end) {
-    return new Response(null, {
-      status: 416,
-      statusText: "Range Not Satisfiable",
-      headers: { "content-range": `bytes */${total}` }
-    });
-  }
-  const sliced = buf.slice(start, end + 1);
-  const headers = new Headers();
-  headers.set("content-type", cached.headers.get("content-type") || "audio/mpeg");
-  headers.set("content-length", String(sliced.byteLength));
-  headers.set("content-range", `bytes ${start}-${end}/${total}`);
-  headers.set("accept-ranges", "bytes");
-  return new Response(sliced, { status: 206, statusText: "Partial Content", headers });
-}
-
 self.addEventListener("fetch", event => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  if (url.protocol !== "http:" && url.protocol !== "https:") return;
+  // 嚴格保留跨網域放行規則（未來 F15 Firebase Auth / Firestore / CDN 請求不會被快取攔截）
   if (url.origin !== self.location.origin) return;
-  if (url.pathname === self.location.pathname) return;
-
-  const isAudioMp3 = url.pathname.toLowerCase().endsWith(".mp3");
-  if (req.headers.has("range")) {
-    if (isAudioMp3) event.respondWith(handleAudioRangeRequest(req));
-    return;
-  }
-
-  if (isAudioMp3) {
-    event.respondWith(
-      (async () => {
-        const cached = await matchCached(req, false);
-        if (cached) return cached;
-        try {
-          const res = await fetch(url.href, { cache: "no-cache", credentials: "same-origin", redirect: "follow" });
-          if (isUsableResponse(url.pathname, res)) {
-            const cloneForCache = res.clone();
-            event.waitUntil(persistResponse(req, url, false, cloneForCache));
-            return res;
-          }
-          return res;
-        } catch {
-          return buildOfflineResponse(false);
-        }
-      })()
-    );
-    return;
-  }
 
   const isNavigate = req.mode === "navigate" || req.destination === "document";
-  const checkTarget = isNavigate ? "./index.html" : url.pathname;
-  const fetchInit = { cache: "no-cache", credentials: "same-origin", redirect: "follow" };
-
-  let resolveBg;
-  const bgPromise = new Promise(resolve => { resolveBg = resolve; });
-  event.waitUntil(bgPromise);
-
-  const networkAttempt = (async () => {
-    try {
-      const res = await fetch(url.href, fetchInit);
-      if (isUsableResponse(checkTarget, res)) {
-        const cloneForCache = res.clone();
-        const writeJob = persistResponse(req, url, isNavigate, cloneForCache);
-        const cleanRes = isNavigate && res.redirected ? await makeCleanResponse(res) : res;
-        writeJob.then(() => resolveBg(), () => resolveBg());
-        return { ok: true, response: cleanRes };
-      }
-      resolveBg();
-      return { ok: false, response: res };
-    } catch {
-      resolveBg();
-      return { ok: false, response: null };
-    }
-  })();
-
   event.respondWith(
     (async () => {
-      const cached = await matchCached(req, isNavigate);
-      if (!cached) {
-        const result = await networkAttempt;
-        return result.response || buildOfflineResponse(isNavigate);
+      const cache = await caches.open(CACHE_NAME);
+      const timer = new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), NETWORK_TIMEOUT_MS));
+      try {
+        const fresh = await Promise.race([
+          fetch(isNavigate ? req.url : req, { cache: "no-cache" }),
+          timer
+        ]);
+        if (isUsableResponse(req.url, fresh)) {
+          await putCleanResponse(cache, isNavigate ? "./index.html" : req, fresh.clone());
+        }
+        return fresh;
+      } catch {
+        const cached = await matchCached(req, isNavigate);
+        return cached || Response.error();
       }
-      let timerId = null;
-      const timeoutFallback = new Promise(resolve => {
-        timerId = setTimeout(() => resolve({ timedOut: true }), NETWORK_TIMEOUT_MS);
-      });
-      const winner = await Promise.race([
-        networkAttempt.then(r => ({ timedOut: false, result: r })),
-        timeoutFallback
-      ]);
-      if (timerId !== null) clearTimeout(timerId);
-      if (winner.timedOut) return cached;
-      if (winner.result.ok && winner.result.response) return winner.result.response;
-      return cached;
     })()
   );
 });

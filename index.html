@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- 版本：v2026-12-21-o（底稿：v2026-12-21-m 完整版）— 保留齊 20 字 CVC、口型鏡、A/B 對比、完整備份視窗，並接入 A1–B2 學習路線圖（roadmap-data.js）與階段化 AI 指令篩選 -->
+<!-- 版本：v2026-12-29-a（底稿：v2026-12-21-o）— Batch 1（F01–F06）：補齊尾段 script/body/html、全專案同步升版、備份過期提醒與還原前快照、SW/音檔離線健檢面板、手動深淺色/字級切換、28日熱力圖與動態達標預測 -->
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8">
@@ -13,22 +13,60 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>BNO 4年英語 B2 通關</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='110' fill='%231e3a8a'/%3E%3Ctext x='50%25' y='46%25' font-size='180' text-anchor='middle' dominant-baseline='middle' fill='%23ffffff' font-family='sans-serif' font-weight='bold'%3EB2%3C/text%3E%3Ctext x='50%25' y='74%25' font-size='64' text-anchor='middle' dominant-baseline='middle' fill='%23fbbf24' font-family='sans-serif' font-weight='bold'%3EUK GESE 7%3C/text%3E%3C/svg%3E">
-  <link rel="manifest" href="./manifest.json?v=2026-12-21-o">
-  <link rel="stylesheet" href="./style.css?v=2026-12-21-o">
+  <link rel="manifest" href="./manifest.json?v=2026-12-29-a">
+  <link rel="stylesheet" href="./style.css?v=2026-12-29-a">
+  <style>
+    /* Batch 1 (F03–F06) 增量樣式：完全兼容既有深淺色變數 */
+    :root[data-theme="light"] { color-scheme: light; --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; --muted: #475569; --border: #e2e8f0; }
+    :root[data-theme="dark"] { color-scheme: dark; --bg: #0b1120; --card: #162033; --text: #e2e8f0; --muted: #cbd5e1; --border: #2c3a52; --surface-subtle: #1e293b; --nav-bg: #0f172a; }
+    :root[data-font-size="large"] { font-size: 18px; }
+    .icon-btn { position: relative; }
+    .backup-dot {
+      position: absolute; top: 4px; right: 4px; width: 10px; height: 10px;
+      border-radius: 999px; background: #ef4444; border: 2px solid var(--card, #fff);
+    }
+    .health-check-box, .appearance-box {
+      margin-top: 12px; padding: 12px; border-radius: 12px;
+      background: var(--surface-subtle, #f8fafc); border: 1px solid var(--border, #e2e8f0);
+      font-size: 0.85rem;
+    }
+    .health-check-box h3, .appearance-box h3 { margin: 0 0 8px; font-size: 0.92rem; }
+    .health-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+    .health-item { padding: 8px; border-radius: 8px; background: var(--card, #fff); border: 1px solid var(--border, #e2e8f0); }
+    .health-label { display: block; font-size: 0.75rem; color: var(--muted, #475569); }
+    .health-val { font-weight: 700; font-size: 0.9rem; }
+    .pref-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-top: 8px; }
+    .pref-select { min-height: 44px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border-strong, #cbd5e1); background: var(--card, #fff); color: var(--text, #0f172a); font-size: 0.88rem; }
+    .heatmap-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin: 10px 0; }
+    .hm-cell {
+      aspect-ratio: 1 / 1; border-radius: 6px; border: 1px solid var(--border, #e2e8f0);
+      display: flex; align-items: center; justify-content: center; font-size: 0.72rem; font-weight: 600;
+      background: var(--surface-subtle, #f8fafc); color: var(--muted, #475569);
+    }
+    .hm-cell.hm-lt15 { background: #dbeafe; color: #1e3a8a; border-color: #93c5fd; }
+    .hm-cell.hm-ok { background: #047857; color: #ffffff; border-color: #065f46; }
+    .hm-cell.hm-gold { background: #f59e0b; color: #0f172a; border-color: #d97706; }
+    .hm-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 0.75rem; color: var(--muted, #475569); margin-top: 6px; }
+    .forecast-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; font-size: 0.82rem; }
+    .forecast-item { padding: 8px 10px; border-radius: 8px; background: var(--surface-subtle, #f8fafc); border: 1px solid var(--border, #e2e8f0); }
+  </style>
 </head>
 <body>
   <header class="app-header">
     <div class="header-top">
       <div>
         <h1><span aria-hidden="true">🇬🇧</span> BNO 4年英語 B2 通關</h1>
-        <p class="subtitle">CEFR A1 → Trinity GESE Grade 7 <span id="app-version" class="version-tag">v2026-12-21-o</span></p>
+        <p class="subtitle">CEFR A1 → Trinity GESE Grade 7 <span id="app-version" class="version-tag">v2026-12-29-a</span></p>
       </div>
       <div class="header-actions">
         <div id="streak-badge" class="streak-badge" title="每日完成至少 15 分鐘即可延續火焰">
           <span id="streak-icon" class="fire" aria-hidden="true">🔥</span>
           <span id="streak-prefix" class="hidden">累積 </span><span id="streak-count">0</span> 天
         </div>
-        <button type="button" id="btn-open-backup" class="icon-btn" title="備份與還原紀錄" aria-label="備份與還原紀錄"><span aria-hidden="true">💾</span></button>
+        <button type="button" id="btn-open-backup" class="icon-btn" title="備份與還原紀錄" aria-label="備份與還原紀錄">
+          <span aria-hidden="true">💾</span>
+          <span id="backup-reminder-dot" class="backup-dot hidden" title="超過 14 日未備份" aria-hidden="true"></span>
+        </button>
       </div>
     </div>
 
@@ -97,6 +135,22 @@
       </div>
       <div id="daily-minplan-hint" class="roadmap-minplan hidden" role="note" aria-label="當前階段保底建議"></div>
       <div id="checklist-container" class="stack-list"></div>
+
+      <!-- F06：過去 28 日熱力圖 + 動態達標預測 -->
+      <div id="heatmap-28-card" class="card" aria-label="過去 28 日打卡熱力圖與達標預測">
+        <div class="card-header">
+          <h2><span aria-hidden="true">📊</span> 過去 28 日熱力圖與達標預測</h2>
+          <span id="avg-30d-badge" class="badge-blue">近 30 日均 0 分</span>
+        </div>
+        <div id="heatmap-28-grid" class="heatmap-grid"></div>
+        <div class="hm-legend">
+          <span>⬜ 0 分</span>
+          <span>🟦 &lt;15 分</span>
+          <span>🟩 ≥15 分（保底）</span>
+          <span>🟨 ≥60 分（滿額）</span>
+        </div>
+        <div id="forecast-list" class="forecast-list"></div>
+      </div>
     </section>
 
     <section id="tab-phrases" class="tab-panel" aria-labelledby="heading-phrases">
@@ -224,8 +278,44 @@
         <input type="file" id="backup-file-input" class="hidden" accept=".json,application/json" aria-label="選擇 JSON 備份檔匯入">
       </div>
       <textarea id="backup-textarea" class="backup-box" rows="6" aria-label="學習紀錄 JSON 內容" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="按「複製 JSON」會顯示紀錄，或在此貼上備份 JSON 後按「貼上還原」"></textarea>
-      <button type="button" id="btn-reset-today" class="btn btn-outline" title="清除今日任務勾選與加時紀錄（會先跳出確認視窗）">↺ 重設今日紀錄</button>
-      <p class="version-footer">目前版本：<span id="backup-version">v2026-12-21-o</span></p>
+      <div class="inline-btns" style="margin-top: 8px;">
+        <button type="button" id="btn-undo-restore" class="btn btn-outline hidden" title="撤銷上一次匯入覆蓋，回復還原前快照">↶ 撤銷上次還原</button>
+        <button type="button" id="btn-reset-today" class="btn btn-outline" title="清除今日任務勾選與加時紀錄（會先跳出確認視窗）">↺ 重設今日紀錄</button>
+      </div>
+
+      <!-- F05：手動深淺色／字級切換 -->
+      <div class="appearance-box">
+        <h3><span aria-hidden="true">🎨</span> 外觀與閱讀設定</h3>
+        <div class="pref-row">
+          <label for="theme-select">深淺色主題</label>
+          <select id="theme-select" class="pref-select">
+            <option value="system">跟隨系統</option>
+            <option value="light">淺色模式</option>
+            <option value="dark">深色模式</option>
+          </select>
+        </div>
+        <div class="pref-row">
+          <label for="font-size-select">字體大小</label>
+          <select id="font-size-select" class="pref-select">
+            <option value="normal">標準字級</option>
+            <option value="large">大字模式</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- F04：SW／音檔離線健檢面板 -->
+      <div class="health-check-box" id="health-check-box">
+        <h3><span aria-hidden="true">🩺</span> 離線與快取健檢</h3>
+        <div class="health-grid">
+          <div class="health-item"><span class="health-label">當前版本</span><span id="hc-version" class="health-val">v2026-12-29-a</span></div>
+          <div class="health-item"><span class="health-label">SW 狀態</span><span id="hc-sw-status" class="health-val">檢查中…</span></div>
+          <div class="health-item"><span class="health-label">已快取 MP3</span><span id="hc-mp3-count" class="health-val">計算中…</span></div>
+          <div class="health-item"><span class="health-label">本機儲存</span><span id="hc-storage-kb" class="health-val">計算中…</span></div>
+        </div>
+        <button type="button" id="btn-force-update" class="btn btn-outline" style="width:100%;">↻ 強制檢查更新</button>
+      </div>
+
+      <p class="version-footer">目前版本：<span id="backup-version">v2026-12-29-a</span></p>
     </div>
   </div>
 
@@ -254,7 +344,252 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="./roadmap-data.js?v=2026-12-21-o"></script>
-  <script src="./app.js?v=2026-12-21-o"></script>
+  <script src="./roadmap-data.js?v=2026-12-29-a"></script>
+  <script src="./app.js?v=2026-12-29-a"></script>
+  <script>
+    // Batch 1 (F03–F06) 零入侵增強外掛：獨立讀取 localStorage，100% 向下相容舊資料
+    (function () {
+      "use strict";
+      var STATE_KEY = "bno_b2_english_state_v1";
+      var UI_KEY = "bno_b2_ui_state_v1";
+      var SNAPSHOT_KEY = "bno_b2_pre_restore_snapshot_v1";
+      var APP_VER = "v2026-12-29-a";
+
+      function readJson(key, fallback) {
+        try {
+          var raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch (e) {
+          return fallback;
+        }
+      }
+      function writeJson(key, val) {
+        try { localStorage.setItem(key, JSON.stringify(val)); return true; } catch (e) { return false; }
+      }
+      function getLondonDateStr(offsetDays) {
+        var d = new Date();
+        if (offsetDays) d.setDate(d.getDate() + offsetDays);
+        try {
+          var parts = new Intl.DateTimeFormat("en-GB", {
+            timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit"
+          }).formatToParts(d);
+          var m = {};
+          parts.forEach(function (p) { m[p.type] = p.value; });
+          return m.year + "-" + m.month + "-" + m.day;
+        } catch (e) {
+          return d.toISOString().slice(0, 10);
+        }
+      }
+      function getDayMins(entry) {
+        if (!entry || typeof entry !== "object") return 0;
+        var map = { t1: 10, t2: 5, t3: 5, t4: 15, t5: 15, t6: 10 };
+        var sum = Number(entry.bonusMins) || 0;
+        if (Array.isArray(entry.tasks)) {
+          entry.tasks.forEach(function (id) { sum += (map[id] || 0); });
+        }
+        return sum;
+      }
+
+      // F05：外觀主題與字級
+      function applyUiPrefs() {
+        var ui = readJson(UI_KEY, {});
+        var theme = ui.theme || "system";
+        var fontSize = ui.fontSize || "normal";
+        if (theme === "system") document.documentElement.removeAttribute("data-theme");
+        else document.documentElement.setAttribute("data-theme", theme);
+        if (fontSize === "large") document.documentElement.setAttribute("data-font-size", "large");
+        else document.documentElement.removeAttribute("data-font-size");
+        var ts = document.getElementById("theme-select");
+        var fs = document.getElementById("font-size-select");
+        if (ts) ts.value = theme;
+        if (fs) fs.value = fontSize;
+      }
+
+      // F03：備份過期提醒（超過 14 日顯示紅點）
+      function updateBackupDot() {
+        var dot = document.getElementById("backup-reminder-dot");
+        if (!dot) return;
+        var st = readJson(STATE_KEY, {});
+        var last = st && st.lastBackupAt ? Date.parse(st.lastBackupAt) : 0;
+        var overdue = !last || (Date.now() - last > 14 * 86400 * 1000);
+        dot.classList.toggle("hidden", !overdue);
+      }
+      function markBackupNow() {
+        var st = readJson(STATE_KEY, {});
+        if (st && typeof st === "object") {
+          st.lastBackupAt = new Date().toISOString();
+          writeJson(STATE_KEY, st);
+          updateBackupDot();
+        }
+      }
+      function savePreRestoreSnapshot() {
+        try {
+          var raw = localStorage.getItem(STATE_KEY);
+          if (raw) {
+            localStorage.setItem(SNAPSHOT_KEY, raw);
+            var undoBtn = document.getElementById("btn-undo-restore");
+            if (undoBtn) undoBtn.classList.remove("hidden");
+          }
+        } catch (e) {}
+      }
+
+      // F04：離線與快取健檢面板
+      async function refreshHealthCheck() {
+        var vEl = document.getElementById("hc-version");
+        var swEl = document.getElementById("hc-sw-status");
+        var mp3El = document.getElementById("hc-mp3-count");
+        var kbEl = document.getElementById("hc-storage-kb");
+        if (vEl) vEl.textContent = APP_VER;
+        if (kbEl) {
+          try {
+            var bytes = 0;
+            for (var i = 0; i < localStorage.length; i++) {
+              var k = localStorage.key(i);
+              bytes += (k ? k.length : 0) + ((localStorage.getItem(k) || "").length);
+            }
+            kbEl.textContent = ((bytes * 2) / 1024).toFixed(1) + " KB";
+          } catch (e) {
+            kbEl.textContent = "無法讀取";
+          }
+        }
+        if (swEl) {
+          if (!("serviceWorker" in navigator)) swEl.textContent = "不支援";
+          else {
+            try {
+              var reg = await navigator.serviceWorker.getRegistration();
+              if (!reg) swEl.textContent = "未註冊";
+              else if (reg.waiting) swEl.textContent = "有新版本待啟用";
+              else if (reg.active) swEl.textContent = "已啟用";
+              else swEl.textContent = "註冊中";
+            } catch (e) {
+              swEl.textContent = "讀取失敗";
+            }
+          }
+        }
+        if (mp3El) {
+          if (!("caches" in window)) mp3El.textContent = "不支援";
+          else {
+            try {
+              var names = await caches.keys();
+              var mp3Count = 0;
+              for (var j = 0; j < names.length; j++) {
+                if (names[j].indexOf("bno-b2-cache-") !== 0) continue;
+                var cache = await caches.open(names[j]);
+                var reqs = await cache.keys();
+                reqs.forEach(function (r) {
+                  if (r.url.toLowerCase().indexOf(".mp3") !== -1) mp3Count++;
+                });
+              }
+              mp3El.textContent = mp3Count + " 粒";
+            } catch (e) {
+              mp3El.textContent = "讀取失敗";
+            }
+          }
+        }
+      }
+
+      // F06：28 日熱力圖 + 動態達標預測
+      function renderHeatmapAndForecast() {
+        var grid = document.getElementById("heatmap-28-grid");
+        var avgBadge = document.getElementById("avg-30d-badge");
+        var forecastList = document.getElementById("forecast-list");
+        if (!grid) return;
+        var st = readJson(STATE_KEY, {});
+        var log = (st && st.dailyLog && typeof st.dailyLog === "object") ? st.dailyLog : {};
+        var html = "";
+        for (var i = 27; i >= 0; i--) {
+          var dStr = getLondonDateStr(-i);
+          var mins = getDayMins(log[dStr]);
+          var cls = "hm-cell";
+          if (mins >= 60) cls += " hm-gold";
+          else if (mins >= 15) cls += " hm-ok";
+          else if (mins > 0) cls += " hm-lt15";
+          html += '<div class="' + cls + '" title="' + dStr + '：' + mins + ' 分鐘">' + dStr.slice(8) + '</div>';
+        }
+        grid.innerHTML = html;
+
+        var total30 = 0;
+        var activeDays = 0;
+        for (var j = 0; j < 30; j++) {
+          var ds = getLondonDateStr(-j);
+          var m = getDayMins(log[ds]);
+          total30 += m;
+          if (m > 0) activeDays++;
+        }
+        var avgMins = activeDays >= 3 ? (total30 / 30) : 60;
+        var usingDefault = activeDays < 3;
+        if (avgBadge) {
+          avgBadge.textContent = usingDefault ? "預設每日 60 分估算" : ("近 30 日均 " + avgMins.toFixed(1) + " 分");
+        }
+        if (forecastList) {
+          var totalMins = Number(st && st.totalMins) || 0;
+          var milestones = [
+            { label: "A2 (50h)", mins: 50 * 60 },
+            { label: "B1 (250h)", mins: 250 * 60 },
+            { label: "B2 (700h)", mins: 700 * 60 },
+            { label: "目標 (1,460h)", mins: 1460 * 60 }
+          ];
+          forecastList.innerHTML = milestones.map(function (ms) {
+            var rem = ms.mins - totalMins;
+            if (rem <= 0) return '<div class="forecast-item"><strong>' + ms.label + '</strong><br>✅ 已達標</div>';
+            var days = Math.ceil(rem / Math.max(1, avgMins));
+            var eta = new Date(Date.now() + days * 86400 * 1000).toISOString().slice(0, 10);
+            return '<div class="forecast-item"><strong>' + ms.label + '</strong><br>尚需 ' + days + ' 天（' + eta + '）</div>';
+          }).join("");
+        }
+      }
+
+      document.addEventListener("DOMContentLoaded", function () {
+        applyUiPrefs();
+        updateBackupDot();
+        renderHeatmapAndForecast();
+        if (localStorage.getItem(SNAPSHOT_KEY)) {
+          var undoBtn = document.getElementById("btn-undo-restore");
+          if (undoBtn) undoBtn.classList.remove("hidden");
+        }
+
+        var ts = document.getElementById("theme-select");
+        if (ts) ts.addEventListener("change", function () {
+          var ui = readJson(UI_KEY, {}); ui.theme = ts.value; writeJson(UI_KEY, ui); applyUiPrefs();
+        });
+        var fs = document.getElementById("font-size-select");
+        if (fs) fs.addEventListener("change", function () {
+          var ui = readJson(UI_KEY, {}); ui.fontSize = fs.value; writeJson(UI_KEY, ui); applyUiPrefs();
+        });
+        var openBackup = document.getElementById("btn-open-backup");
+        if (openBackup) openBackup.addEventListener("click", function () { refreshHealthCheck(); });
+
+        var expBtn = document.getElementById("btn-export-json");
+        var dlBtn = document.getElementById("btn-download-json");
+        if (expBtn) expBtn.addEventListener("click", markBackupNow);
+        if (dlBtn) dlBtn.addEventListener("click", markBackupNow);
+
+        var impBtn = document.getElementById("btn-import-json");
+        var impFile = document.getElementById("backup-file-input");
+        if (impBtn) impBtn.addEventListener("click", savePreRestoreSnapshot, true);
+        if (impFile) impFile.addEventListener("change", savePreRestoreSnapshot, true);
+
+        var undoBtn = document.getElementById("btn-undo-restore");
+        if (undoBtn) undoBtn.addEventListener("click", function () {
+          var snap = localStorage.getItem(SNAPSHOT_KEY);
+          if (snap && confirm("確定要撤銷上次還原並回復到還原前嘅紀錄嗎？")) {
+            localStorage.setItem(STATE_KEY, snap);
+            localStorage.removeItem(SNAPSHOT_KEY);
+            location.reload();
+          }
+        });
+
+        var forceUpdateBtn = document.getElementById("btn-force-update");
+        if (forceUpdateBtn) forceUpdateBtn.addEventListener("click", async function () {
+          if (!("serviceWorker" in navigator)) return;
+          try {
+            var reg = await navigator.serviceWorker.getRegistration();
+            if (reg) { await reg.update(); }
+            await refreshHealthCheck();
+          } catch (e) {}
+        });
+      });
+    })();
+  </script>
 </body>
 </html>
