@@ -1,19 +1,19 @@
-// 版本：v2026-12-29-d（底稿：v2026-12-29-c）— Batch 4（F15）：納入 sync.js?v=2026-12-29-d，保留跨網域放行規則（絕不攔截 gstatic / googleapis / Firestore / Auth）及 PWA shortcut 離線回退
+// 版本：v2027-01-01-a（底稿：v2026-12-29-d）— 新增 t2–t6 任務獨立倒數計時器 task-timers.js，全套升版 v2027-01-01-a
 const CACHE_PREFIX = "bno-b2-cache-";
-const CACHE_NAME = "bno-b2-cache-v2026-12-29-d";
+const CACHE_NAME = "bno-b2-cache-v2027-01-01-a";
 const NETWORK_TIMEOUT_MS = 2500;
 const PHONICS_MANIFEST_URL = "./audio/phonics/manifest.json";
 
 const CORE_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=2026-12-29-d",
-  "./roadmap-data.js?v=2026-12-29-d",
-  "./app.js?v=2026-12-29-d",
-  "./batch2.js?v=2026-12-29-d",
-  "./batch3.js?v=2026-12-29-d",
-  "./sync.js?v=2026-12-29-d",
-  "./manifest.json?v=2026-12-29-d"
+  "./style.css?v=2027-01-01-a",
+  "./roadmap-data.js?v=2027-01-01-a",
+  "./app.js?v=2027-01-01-a",
+  "./batch2.js?v=2027-01-01-a",
+  "./batch3.js?v=2027-01-01-a",
+  "./task-timers.js?v=2027-01-01-a",
+  "./manifest.json?v=2027-01-01-a"
 ];
 
 function isExpectedContentType(pathOrKey, res) {
@@ -69,7 +69,7 @@ async function precacheOne(cache, url) {
 
 async function precacheOptionalPhonics(cache) {
   try {
-    const mUrl = `${PHONICS_MANIFEST_URL}?v=2026-12-29-d`;
+    const mUrl = `${PHONICS_MANIFEST_URL}?v=2027-01-01-a`;
     const mRes = await fetch(mUrl, { cache: "no-cache" });
     if (!isUsableResponse(PHONICS_MANIFEST_URL, mRes)) return;
     await putCleanResponse(cache, PHONICS_MANIFEST_URL, mRes.clone());
@@ -135,8 +135,13 @@ function fetchWithTimeout(request, timeoutMs) {
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
-      for (const assetUrl of CORE_ASSETS) {
-        await precacheOne(cache, assetUrl);
+      try {
+        for (const assetUrl of CORE_ASSETS) {
+          await precacheOne(cache, assetUrl);
+        }
+      } catch (err) {
+        await caches.delete(CACHE_NAME);
+        throw err;
       }
       await precacheOptionalPhonics(cache);
     })
@@ -166,7 +171,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
 
   const url = new URL(req.url);
-  // 嚴格放行跨網域請求（Firebase / gstatic / googleapis / Auth / Firestore），絕不攔截快取
+  // 嚴格放行跨網域請求（如日後 Firebase / gstatic / googleapis），絕不攔截快取
   if (url.origin !== self.location.origin) return;
 
   const cleanPath = url.pathname.toLowerCase();
