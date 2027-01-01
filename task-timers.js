@@ -1,7 +1,7 @@
-// 版本：v2027-01-01-a — 每日任務獨立倒數計時器模組（僅限 t2–t6，避開 t1 鏡前 5 分鐘熱身操）
+// 版本：v2027-01-01-b（底稿：v2027-01-01-a）— 每日任務獨立倒數計時器模組（t1–t6 全數啟用，與頂部 5 分鐘熱身操共用 t1 打卡防重複）
 // 特色：
 // 1. 零入侵架構：不動 app.js / roadmap-data.js / batch2.js / batch3.js / style.css 及既有 JSON 備份結構
-// 2. 獨立儲存鍵 bno_b2_task_timers_v1，Europe/London 跨日自動重設，保留音效偏好
+// 2. 獨立儲存鍵 bno_b2_task_timers_v1（相容舊版 T2–T6 紀錄），Europe/London 跨日自動重設，保留音效偏好
 // 3. 單一活躍計時器（開新自動暫停舊），採用 Date.now() 差值計時，背景切換／鎖屏／重開皆唔甩秒
 // 4. 倒數歸零自動播放溫和提示音＋震動，並嚴格防呆自動勾選打卡（已勾選絕唔反取消、跨日絕唔誤勾）
 // 5. MutationObserver 監聽 #checklist-container 重繪自動補掛，所有點擊皆 stopPropagation 防誤觸打卡
@@ -12,11 +12,12 @@
   if (window.__BNO_TASK_TIMERS_ACTIVE__) return;
   window.__BNO_TASK_TIMERS_ACTIVE__ = true;
 
-  var APP_VER = "v2027-01-01-a";
+  var APP_VER = "v2027-01-01-b";
   var TIMER_STORE_KEY = "bno_b2_task_timers_v1";
-  var ALLOWED_IDS = ["t2", "t3", "t4", "t5", "t6"];
-  var DEFAULT_MINS = { t2: 5, t3: 5, t4: 15, t5: 15, t6: 10 };
+  var ALLOWED_IDS = ["t1", "t2", "t3", "t4", "t5", "t6"];
+  var DEFAULT_MINS = { t1: 10, t2: 5, t3: 5, t4: 15, t5: 15, t6: 10 };
   var FALLBACK_LABELS = {
+    t1: "鏡前口型 + 發音跟讀",
     t2: "Super Duolingo",
     t3: "Listen A Minute 盲聽",
     t4: "逐字稿影子跟讀",
@@ -686,7 +687,7 @@
     try {
       if (observer) observer.disconnect();
 
-      // 如某項任務於計時中被人手勾選完成，自動暫停保留剩餘秒數，避免背景無謂倒數
+      // 如某項任務於計時中被人手勾選完成（包括頂部熱身操完成觸發 t1 打卡），自動暫停保留剩餘秒數，避免背景無謂倒數
       if (store.activeId) {
         var activeCard = container.querySelector('.task-item[data-id="' + store.activeId + '"]');
         var actEntry = store.timers[store.activeId];

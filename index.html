@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- 版本：v2027-01-01-a（底稿：v2026-12-29-d）— 接入 t2–t6 任務獨立倒數計時器 task-timers.js，全套升版 v2027-01-01-a -->
+<!-- 版本：v2027-01-01-b（底稿：v2027-01-01-a）— 接入 t1–t6 全任務獨立倒數計時器 task-timers.js，全套升版 v2027-01-01-b -->
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8">
@@ -13,8 +13,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>BNO 4年英語 B2 通關</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='110' fill='%231e3a8a'/%3E%3Ctext x='50%25' y='46%25' font-size='180' text-anchor='middle' dominant-baseline='middle' fill='%23ffffff' font-family='sans-serif' font-weight='bold'%3EB2%3C/text%3E%3Ctext x='50%25' y='74%25' font-size='64' text-anchor='middle' dominant-baseline='middle' fill='%23fbbf24' font-family='sans-serif' font-weight='bold'%3EUK GESE 7%3C/text%3E%3C/svg%3E">
-  <link rel="manifest" href="./manifest.json?v=2027-01-01-a">
-  <link rel="stylesheet" href="./style.css?v=2027-01-01-a">
+  <link rel="manifest" href="./manifest.json?v=2027-01-01-b">
+  <link rel="stylesheet" href="./style.css?v=2027-01-01-b">
   <style>
     /* Batch 1 (F03–F06) + Batch 2 (F07–F13) + Batch 3 (F14) 增量樣式：兼容深淺色變數與 44px 觸控高度 */
     :root[data-theme="light"] {
@@ -118,7 +118,7 @@
     <div class="header-top">
       <div>
         <h1><span aria-hidden="true">🇬🇧</span> BNO 4年英語 B2 通關</h1>
-        <p class="subtitle">CEFR A1 → Trinity GESE Grade 7 <span id="app-version" class="version-tag">v2027-01-01-a</span></p>
+        <p class="subtitle">CEFR A1 → Trinity GESE Grade 7 <span id="app-version" class="version-tag">v2027-01-01-b</span></p>
       </div>
       <div class="header-actions">
         <div id="streak-badge" class="streak-badge" title="每日完成至少 15 分鐘即可延續火焰">
@@ -393,7 +393,7 @@
       <div class="health-check-box" id="health-check-box">
         <h3><span aria-hidden="true">🩺</span> 離線與快取健檢</h3>
         <div class="health-grid">
-          <div class="health-item"><span class="health-label">當前版本</span><span id="hc-version" class="health-val">v2027-01-01-a</span></div>
+          <div class="health-item"><span class="health-label">當前版本</span><span id="hc-version" class="health-val">v2027-01-01-b</span></div>
           <div class="health-item"><span class="health-label">SW 狀態</span><span id="hc-sw-status" class="health-val">檢查中…</span></div>
           <div class="health-item"><span class="health-label">已快取 MP3</span><span id="hc-mp3-count" class="health-val">計算中…</span></div>
           <div class="health-item"><span class="health-label">本機儲存</span><span id="hc-storage-kb" class="health-val">計算中…</span></div>
@@ -402,7 +402,7 @@
       </div>
 
       <!-- F14：每日學習提醒 (.ics) 由 batch3.js 自動掛載於此處 -->
-      <p class="version-footer">目前版本：<span id="backup-version">v2027-01-01-a</span></p>
+      <p class="version-footer">目前版本：<span id="backup-version">v2027-01-01-b</span></p>
     </div>
   </div>
 
@@ -431,19 +431,19 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="./roadmap-data.js?v=2027-01-01-a"></script>
-  <script src="./app.js?v=2027-01-01-a"></script>
-  <script src="./batch2.js?v=2027-01-01-a"></script>
-  <script src="./batch3.js?v=2027-01-01-a"></script>
-  <script src="./task-timers.js?v=2027-01-01-a"></script>
+  <script src="./roadmap-data.js?v=2027-01-01-b"></script>
+  <script src="./app.js?v=2027-01-01-b"></script>
+  <script src="./batch2.js?v=2027-01-01-b"></script>
+  <script src="./batch3.js?v=2027-01-01-b"></script>
+  <script src="./task-timers.js?v=2027-01-01-b"></script>
   <script>
-    // v2027-01-01-a 冪等防漏掛保護：僅在 batch2.js 未掛載 Batch 1（F03–F06）時自動啟動，絕不重複綁定事件
+    // v2027-01-01-b 冪等防漏掛保護：僅在 batch2.js 未掛載 Batch 1（F03–F06）時自動啟動，絕不重複綁定事件
     (function () {
       "use strict";
       var STATE_KEY = "bno_b2_english_state_v1";
       var UI_KEY = "bno_b2_ui_state_v1";
       var SNAPSHOT_KEY = "bno_b2_pre_restore_snapshot_v1";
-      var APP_VER = "v2027-01-01-a";
+      var APP_VER = "v2027-01-01-b";
 
       function readJson(key, fallback) {
         try {

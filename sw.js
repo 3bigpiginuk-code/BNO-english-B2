@@ -1,19 +1,19 @@
-// 版本：v2027-01-01-a（底稿：v2026-12-29-d）— 新增 t2–t6 任務獨立倒數計時器 task-timers.js，全套升版 v2027-01-01-a
+// 版本：v2027-01-01-b（底稿：v2027-01-01-a）— t1–t6 全任務獨立倒數計時器 task-timers.js，全套升版 v2027-01-01-b
 const CACHE_PREFIX = "bno-b2-cache-";
-const CACHE_NAME = "bno-b2-cache-v2027-01-01-a";
+const CACHE_NAME = "bno-b2-cache-v2027-01-01-b";
 const NETWORK_TIMEOUT_MS = 2500;
 const PHONICS_MANIFEST_URL = "./audio/phonics/manifest.json";
 
 const CORE_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=2027-01-01-a",
-  "./roadmap-data.js?v=2027-01-01-a",
-  "./app.js?v=2027-01-01-a",
-  "./batch2.js?v=2027-01-01-a",
-  "./batch3.js?v=2027-01-01-a",
-  "./task-timers.js?v=2027-01-01-a",
-  "./manifest.json?v=2027-01-01-a"
+  "./style.css?v=2027-01-01-b",
+  "./roadmap-data.js?v=2027-01-01-b",
+  "./app.js?v=2027-01-01-b",
+  "./batch2.js?v=2027-01-01-b",
+  "./batch3.js?v=2027-01-01-b",
+  "./task-timers.js?v=2027-01-01-b",
+  "./manifest.json?v=2027-01-01-b"
 ];
 
 function isExpectedContentType(pathOrKey, res) {
@@ -69,7 +69,7 @@ async function precacheOne(cache, url) {
 
 async function precacheOptionalPhonics(cache) {
   try {
-    const mUrl = `${PHONICS_MANIFEST_URL}?v=2027-01-01-a`;
+    const mUrl = `${PHONICS_MANIFEST_URL}?v=2027-01-01-b`;
     const mRes = await fetch(mUrl, { cache: "no-cache" });
     if (!isUsableResponse(PHONICS_MANIFEST_URL, mRes)) return;
     await putCleanResponse(cache, PHONICS_MANIFEST_URL, mRes.clone());
